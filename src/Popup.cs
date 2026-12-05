@@ -38,15 +38,27 @@ namespace Kopfhoererpegel
         const double BarWidth = Segments * SegWidth + (Segments - 1) * SegGap;
         static readonly int MarkIndex = (int)((LoudFrom - ScaleMin) / 5);  // the taller segment starts at 80 dB
 
-        readonly TextBlock status = new TextBlock(), value = new TextBlock();
-        readonly TextBlock title;
+        readonly TextBlock status = new TextBlock(), range = new TextBlock(), number = new TextBlock(), unit = new TextBlock();
+        readonly SmoothText statusText, rangeText;
+        readonly TextBlock titleLabel, minLabel;
+        readonly Rectangle foldLine = new Rectangle();
+        readonly ScaleTransform numberFold = new ScaleTransform();
+        readonly SolidColorBrush valueBrush = new SolidColorBrush(Text), dotBrush = new SolidColorBrush(Muted);
+        FrameworkElement statusRow;
+        readonly Canvas viewport = new Canvas();
+        double viewHeight;
 
-        // Start notice: "Kopfhörerpegel läuft" as the title, so a start without AirPods is still visible.
-        public void ShowRunning(bool on) { title.Text = on ? "Kopfhörerpegel läuft" : "Kopfhörerpegel"; }
-        readonly Ellipse statusDot = new Ellipse();
+        // Start notice: "Kopfhörerpegel läuft" in the title, so a start without AirPods is still visible.
+        bool running;
+        public void ShowRunning(bool on)
+        {
+            running = on;
+            titleLabel.Text = on ? "Kopfhörerpegel läuft" : "Kopfhörerpegel";
+            if (on && introT > TitleHold) StartIntro();
+        }
+        readonly Ellipse statusDot = new Ellipse(), bangDot = new Ellipse();
         readonly Path statusMark = new Path();
         readonly Rectangle[] segments = new Rectangle[Segments];
-        readonly TranslateTransform slide = new TranslateTransform();
         double shownLevel = ScaleMin;  // animated level for the segments
         public bool Pinned;
         public bool FadingOut;
@@ -77,27 +89,46 @@ namespace Kopfhoererpegel
             SizeToContent = SizeToContent.WidthAndHeight;
             FontFamily = DisplayFont;
 
-            title = new TextBlock { Text = "Kopfhörerpegel", FontSize = 15, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(Muted) };
-
-            // Status: round icon (check / exclamation mark / dash) + text on the left, dB value on the right
+            // Status: round icon (check / exclamation mark / dash, morphing into each other), text, and on hover the normal
+            // range of that status; the dB value on the right, whose number folds into a line when nothing plays.
             statusDot.Width = statusDot.Height = 22;
+            statusDot.Fill = dotBrush;
             statusMark.StrokeThickness = 2.2;
             statusMark.StrokeStartLineCap = statusMark.StrokeEndLineCap = PenLineCap.Round;
             statusMark.StrokeLineJoin = PenLineJoin.Round;
             statusMark.Stroke = new SolidColorBrush(Dark);
-            statusMark.Fill = new SolidColorBrush(Dark);
+            bangDot.Width = bangDot.Height = 2.8;
+            bangDot.Fill = new SolidColorBrush(Dark);
+            bangDot.HorizontalAlignment = HorizontalAlignment.Left; bangDot.VerticalAlignment = VerticalAlignment.Top;
+            bangDot.Margin = new Thickness(11 - 1.4, 16.1 - 1.4, 0, 0);
             var icon = new Grid { Width = 22, Height = 22, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 1, 9, 0) };
             icon.Children.Add(statusDot);
             icon.Children.Add(statusMark);
+            icon.Children.Add(bangDot);
             status.FontSize = 21; status.FontWeight = FontWeights.SemiBold; status.Foreground = new SolidColorBrush(Text);
-            value.FontSize = 21; value.FontWeight = FontWeights.SemiBold;
+            range.FontSize = 15; range.Foreground = new SolidColorBrush(Muted); range.VerticalAlignment = VerticalAlignment.Center; range.Margin = new Thickness(10, 3, 0, 0);
+            statusText = new SmoothText(status);
+            rangeText = new SmoothText(range);
             var left = new StackPanel { Orientation = Orientation.Horizontal };
             left.Children.Add(icon);
             left.Children.Add(status);
-            var row = new DockPanel { LastChildFill = false, Margin = new Thickness(0, 6, 0, 12) };
-            DockPanel.SetDock(value, Dock.Right);
-            row.Children.Add(value);
+            left.Children.Add(range);
+            number.FontSize = 21; number.FontWeight = FontWeights.SemiBold; number.Foreground = valueBrush;
+            number.RenderTransform = numberFold; number.RenderTransformOrigin = new Point(0.5, 0.56);
+            foldLine.Height = 2.6; foldLine.RadiusX = foldLine.RadiusY = 1.3; foldLine.Fill = valueBrush; foldLine.Opacity = 0;
+            foldLine.VerticalAlignment = VerticalAlignment.Center; foldLine.Margin = new Thickness(1, 3, 1, 0);
+            var numberHost = new Grid();
+            numberHost.Children.Add(number);
+            numberHost.Children.Add(foldLine);
+            unit.Text = "dB"; unit.FontSize = 21; unit.FontWeight = FontWeights.SemiBold; unit.Foreground = valueBrush; unit.Margin = new Thickness(5, 0, 0, 0);
+            var valueBox = new StackPanel { Orientation = Orientation.Horizontal };
+            valueBox.Children.Add(numberHost);
+            valueBox.Children.Add(unit);
+            var row = new DockPanel { LastChildFill = false, Margin = new Thickness(0, 0, 0, 12), Background = Brushes.Transparent };
+            DockPanel.SetDock(valueBox, Dock.Right);
+            row.Children.Add(valueBox);
             row.Children.Add(left);
+            statusRow = row;
 
             var bar = new Canvas { Width = BarWidth, Height = MarkHeight };
             for (int i = 0; i < Segments; i++)
@@ -112,7 +143,17 @@ namespace Kopfhoererpegel
             // Fixed labels under the bar
             var markCenter = MarkIndex * (SegWidth + SegGap) + SegWidth / 2;
             var labels = new Canvas { Width = BarWidth, Height = 18, Margin = new Thickness(0, 6, 0, 0) };
-            labels.Children.Add(Label(ScaleMin.ToString("0"), 0, false));
+            // Bottom left: "Kopfhörerpegel" writes itself in when the card appears, and after a while makes room for the "20".
+            minLabel = Label(ScaleMin.ToString("0"), 0, false);
+            labels.Children.Add(minLabel);
+            titleLabel = Label("Kopfhörerpegel", 0, false);
+            titleLabel.FontWeight = FontWeights.SemiBold;
+            titleLabel.Opacity = 0;
+            var mask = new LinearGradientBrush { StartPoint = new Point(0, 0.5), EndPoint = new Point(1, 0.5) };
+            mask.GradientStops.Add(revealA);
+            mask.GradientStops.Add(revealB);
+            revealMask = mask;
+            labels.Children.Add(titleLabel);
             labels.Children.Add(Label(LoudFrom.ToString("0"), markCenter, true));
             var max = Label(ScaleMax.ToString("0"), 0, false);
             max.Width = 40; max.TextAlignment = TextAlignment.Right;
@@ -121,14 +162,17 @@ namespace Kopfhoererpegel
 
             var stack = levelView;
             stack.Margin = new Thickness(28, 18, 28, 16);
-            stack.Children.Add(title);
             stack.Children.Add(row);
             stack.Children.Add(bar);
             stack.Children.Add(labels);
-            // Both views share one cell, so the card keeps its size when it switches between them.
+            // Both views share one cell. The card keeps its bottom edge: the views hang from the bottom of a canvas whose
+            // height follows the visible view smoothly, so switching views or unfolding the calibration grows it upwards.
             views.Children.Add(levelView);
             views.Children.Add(BuildSettings());
-            settingsView.Visibility = Visibility.Hidden;
+            views.Width = BarWidth + 56;
+            Canvas.SetBottom(views, 0);
+            viewport.Width = views.Width;
+            viewport.Children.Add(views);
             SourceInitialized += delegate { NoActivate(); };
             // Frosted card with big iOS-like corners: a blurred picture of what lies behind the card (taken when it opens), a dark tint,
             // a thin light rim, then the content, all clipped to a rounded rectangle (anti-aliased, unlike a window region).
@@ -141,10 +185,24 @@ namespace Kopfhoererpegel
             rim.BorderThickness = new Thickness(1);
             rim.BorderBrush = new SolidColorBrush(Color.FromArgb(0x38, 0xFF, 0xFF, 0xFF));
             card.Children.Add(rim);
-            card.Children.Add(views);
-            card.SizeChanged += delegate { SetCorner(corner); };
-            card.RenderTransform = slide;
-            Content = card;
+            card.Children.Add(viewport);
+            card.SizeChanged += delegate { SetCorner(corner); KeepBackdrop(); };
+            card.VerticalAlignment = VerticalAlignment.Bottom;
+            // The window is as tall as the tallest view; the transparent part above the card lets clicks through.
+            var room = new Grid();
+            room.Children.Add(card);
+            levelView.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            double levelHeight = levelView.DesiredSize.Height;
+            settingsView.Visibility = Visibility.Visible;
+            expand = 1; ApplyExpand();
+            settingsView.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            double settingsHeight = settingsView.DesiredSize.Height;
+            expand = 0; ApplyExpand();
+            settingsView.Visibility = Visibility.Collapsed;
+            room.Height = Math.Ceiling(Math.Max(levelHeight, settingsHeight)) + 2;
+            viewHeight = levelHeight;
+            viewport.Height = viewHeight;
+            Content = room;
             fade.Tick += delegate { FadeStep(); };
         }
 
@@ -158,6 +216,11 @@ namespace Kopfhoererpegel
         }
 
         const double BlurRadius = 36;
+        const double GrowRoom = 120;   // the background picture reaches this far above the card, which can grow upwards
+        double backdropTop, backdropCardHeight;
+
+        // The card grows and shrinks at its top edge, so the picture behind it moves along with the card's top.
+        void KeepBackdrop() { Canvas.SetTop(backdrop, backdropTop + (card.ActualHeight - backdropCardHeight)); }
         readonly Grid card = new Grid();
         readonly Image backdrop = new Image();
         readonly DispatcherTimer fade = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(15) };
@@ -175,18 +238,20 @@ namespace Kopfhoererpegel
                 var source = PresentationSource.FromVisual(this);
                 var scale = source != null ? source.CompositionTarget.TransformToDevice.M11 : 1.0;
                 var origin = card.PointToScreen(new Point(0, 0));
-                int pad = (int)Math.Ceiling(BlurRadius * scale);
-                int w = (int)Math.Ceiling(card.ActualWidth * scale) + 2 * pad, h = (int)Math.Ceiling(card.ActualHeight * scale) + 2 * pad;
+                int pad = (int)Math.Ceiling(BlurRadius * scale), above = (int)Math.Ceiling(GrowRoom * scale);
+                int w = (int)Math.Ceiling(card.ActualWidth * scale) + 2 * pad, h = (int)Math.Ceiling(card.ActualHeight * scale) + 2 * pad + above;
                 using (var bmp = new System.Drawing.Bitmap(w, h))
                 {
                     using (var g = System.Drawing.Graphics.FromImage(bmp))
-                        g.CopyFromScreen((int)origin.X - pad, (int)origin.Y - pad, 0, 0, bmp.Size);
+                        g.CopyFromScreen((int)origin.X - pad, (int)origin.Y - pad - above, 0, 0, bmp.Size);
                     var hb = bmp.GetHbitmap();
                     try { backdrop.Source = Imaging.CreateBitmapSourceFromHBitmap(hb, IntPtr.Zero, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions()); }
                     finally { DeleteObject(hb); }
                 }
                 backdrop.Width = w / scale; backdrop.Height = h / scale;
-                Canvas.SetLeft(backdrop, -pad / scale); Canvas.SetTop(backdrop, -pad / scale);
+                Canvas.SetLeft(backdrop, -pad / scale);
+                backdropTop = -(pad + above) / scale; backdropCardHeight = card.ActualHeight;
+                KeepBackdrop();
             }
             catch { }
         }
@@ -216,21 +281,161 @@ namespace Kopfhoererpegel
             return t;
         }
 
-        // Texts and colours; called a few times per second.
-        public void Render(Reading r)
+        // ---- texts, icon and value (all eased, so fast play/pause never jumps or piles up) ---------------------------
+
+        const double IdleAfter = 5, FoldAfter = 6.2;  // seconds of silence until "Keine Wiedergabe" / until the 0 folds
+        double clock;                // seconds, 30 steps per second (Observe)
+        double lastSound = -100;     // clock when something was last heard
+        Status lastPlay = Status.Ok;
+        Reading current = new Reading();
+        double shownNumber, numberTarget, fold = 1;
+        int numberFrame;
+        Color dotColor = Muted, valueColor = Text;
+        static readonly Point[] CheckMark = { new Point(6.4, 11.4), new Point(9.6, 14.4), new Point(15.6, 7.8) };
+        static readonly Point[] BangMark = { new Point(11, 5.8), new Point(11, 9), new Point(11, 12.2) };
+        static readonly Point[] DashMark = { new Point(7, 11), new Point(11, 11), new Point(15, 11) };
+        readonly Point[] markNow = { new Point(7, 11), new Point(11, 11), new Point(15, 11) };
+        double bangNow;
+        int numberShown = -1;
+
+        // Called 30x per second, also while the card is hidden, so it knows how long the music has been quiet.
+        public void Observe(Reading r) { Observe(r, 1 / 30.0); }
+
+        // dt: seconds since the last call (the app ticks slower while nothing is shown).
+        public void Observe(Reading r, double dt)
+        {
+            if (r == null) return;
+            clock += dt;
+            current = r;
+            if (r.Connected && !double.IsNaN(r.Level)) { lastSound = clock; lastPlay = StatusOf(r); }
+        }
+
+        public void Render(Reading r) { if (r != null) current = r; }
+
+        // Screenshot renderer: the state the card would open with (the app does this in ShowAtTray).
+        public void Snap(Reading r) { if (r != null) current = r; AnimateTexts(current, true); SyncHeight(true); }
+
+        public static string StatusText(Status s, bool muted)
+        {
+            return s == Status.Off ? "Nicht verbunden" : s == Status.Idle ? (muted ? "Stumm" : "Keine Wiedergabe")
+                 : s == Status.Ok ? "OK" : s == Status.Loud ? "Laut" : "Sehr laut";
+        }
+
+        static string RangeOf(Status s)
+        {
+            return s == Status.Ok ? "20–79 dB" : s == Status.Loud ? "80–89 dB" : s == Status.VeryLoud ? "ab 90 dB" : "";
+        }
+
+        public bool? RangeHoverForRender;    // the screenshot renderer has no real mouse
+
+        bool RangeHovered()
+        {
+            if (RangeHoverForRender.HasValue) return RangeHoverForRender.Value;
+            if (!IsVisible || statusRow == null || PresentationSource.FromVisual(statusRow) == null) return false;
+            try
+            {
+                var p = System.Windows.Forms.Cursor.Position;
+                var local = statusRow.PointFromScreen(new Point(p.X, p.Y));
+                return local.X >= -14 && local.X < statusRow.ActualWidth * 0.62 && local.Y >= -10 && local.Y < statusRow.ActualHeight + 4;
+            }
+            catch { return false; }
+        }
+
+        void AnimateTexts(Reading r, bool instant)
         {
             var s = StatusOf(r);
-            var c = ColorOf(s);
-            status.Text = s == Status.Off ? "Nicht verbunden" : s == Status.Idle ? (r.Muted ? "Stumm" : "Keine Wiedergabe")
-                        : s == Status.Ok ? "OK" : s == Status.Loud ? "Laut" : "Sehr laut";
-            value.Text = s == Status.Off || s == Status.Idle ? "– dB" : Math.Round(r.Level).ToString("0") + " dB";
-            value.Foreground = new SolidColorBrush(s == Status.Loud || s == Status.VeryLoud ? c : Text);
-            statusDot.Fill = new SolidColorBrush(c);
-            // 22 x 22 icon: check mark, exclamation mark (line + dot) or a dash
-            statusMark.Data = Geometry.Parse(
-                s == Status.Ok ? "M6.4,11.4 L9.6,14.4 L15.6,7.8" :
-                s == Status.Loud || s == Status.VeryLoud ? "M11,5.8 L11,12.2 M11,16 L11,16.1" : "M7,11 L15,11");
-            statusMark.Fill = null;
+            bool playing = s == Status.Ok || s == Status.Loud || s == Status.VeryLoud;
+            double quiet = clock - lastSound;
+            // Music stopped: first the number drops to 0 and the status stays; after a few seconds "Keine Wiedergabe".
+            bool pausing = !playing && r.Connected && quiet < IdleAfter;
+            var shown = playing ? s : pausing ? lastPlay : s;
+            statusText.Set(StatusText(shown, r.Muted), instant);
+            rangeText.Set(RangeHovered() && (playing || pausing) ? RangeOf(shown) : "", instant);
+            statusText.Step();
+            rangeText.Step();
+
+            // The mark inside the circle morphs: check, exclamation mark and dash share three points.
+            var target = shown == Status.Ok ? CheckMark : shown == Status.Loud || shown == Status.VeryLoud ? BangMark : DashMark;
+            double k = instant ? 1 : 0.2;
+            bool moved = statusMark.Data == null;
+            for (int i = 0; i < markNow.Length; i++)
+            {
+                var dx = target[i].X - markNow[i].X;
+                var dy = target[i].Y - markNow[i].Y;
+                if (dx == 0 && dy == 0) continue;
+                // Snaps the last bit, so the mark settles and is no longer rebuilt every frame.
+                markNow[i] = Math.Abs(dx) + Math.Abs(dy) < 0.01 ? target[i] : new Point(markNow[i].X + dx * k, markNow[i].Y + dy * k);
+                moved = true;
+            }
+            var bangTarget = target == BangMark ? 1.0 : 0.0;
+            bangNow = Math.Abs(bangTarget - bangNow) < 0.002 ? bangTarget : bangNow + (bangTarget - bangNow) * k;
+            if (moved)
+            {
+                var g = new StreamGeometry();
+                using (var c = g.Open())
+                {
+                    c.BeginFigure(markNow[0], false, false);
+                    c.PolyLineTo(new[] { markNow[1], markNow[2] }, true, true);
+                }
+                g.Freeze();
+                statusMark.Data = g;
+            }
+            bangDot.Opacity = Smooth01(bangNow);
+            dotColor = Blend(dotColor, ColorOf(shown), instant ? 1 : 0.16);
+            dotBrush.Color = dotColor;
+
+            // The number: live 4x per second while playing, counts down to 0 when it stops, then folds into a line.
+            if (playing && (instant || numberFrame++ % 8 == 0)) numberTarget = r.Level;
+            if (!playing) numberTarget = 0;
+            shownNumber = instant || Math.Abs(numberTarget - shownNumber) < 1.5 ? numberTarget : shownNumber + (numberTarget - shownNumber) * 0.18;
+            var digits = (int)Math.Max(0, Math.Round(shownNumber));
+            if (digits != numberShown) { numberShown = digits; number.Text = digits.ToString(); }
+            double foldTarget = !r.Connected || (!playing && quiet >= FoldAfter) ? 1 : 0;
+            if (instant) fold = foldTarget;
+            else fold += Math.Sign(foldTarget - fold) * Math.Min(Math.Abs(foldTarget - fold), 1 / (0.45 * 30));
+            numberFold.ScaleY = Math.Max(0.001, 1 - Smooth01(fold / 0.8));
+            number.Opacity = 1 - Smooth01((fold - 0.7) / 0.3);
+            foldLine.Opacity = Smooth01((fold - 0.5) / 0.5);
+            valueColor = Blend(valueColor, playing && (s == Status.Loud || s == Status.VeryLoud) ? ColorOf(s) : Text, instant ? 1 : 0.2);
+            valueBrush.Color = valueColor;
+        }
+
+        // "Kopfhörerpegel" writes itself in from left to right, stays a moment, then the "20" fades in instead.
+        const double TitleHold = 4.0;
+        double introT = 99;
+        readonly GradientStop revealA = new GradientStop(Colors.Black, 0), revealB = new GradientStop(Colors.Transparent, 0);
+        readonly Brush revealMask;
+
+        public void StartIntro()
+        {
+            introT = 0;
+            titleLabel.OpacityMask = revealMask;
+            AnimateIntro(0);
+        }
+
+        void AnimateIntro(double dt)
+        {
+            if (introT > 90) return;
+            introT += dt;
+            if (running && introT > TitleHold) introT = TitleHold;
+            var a = Smooth01((introT - 0.3) / 0.9) * 1.2 - 0.2;
+            revealA.Offset = a; revealB.Offset = a + 0.2;
+            titleLabel.Opacity = 1 - Smooth01((introT - TitleHold) / 0.4);
+            minLabel.Opacity = Smooth01((introT - TitleHold - 0.25) / 0.45);
+            if (introT > TitleHold + 1) { introT = 99; titleLabel.OpacityMask = null; titleLabel.Opacity = 0; minLabel.Opacity = 1; }
+        }
+
+        static double Smooth01(double t) { t = Math.Max(0, Math.Min(1, t)); return t * t * (3 - 2 * t); }
+
+        // The card's height follows the visible view (switch, calibration unfolding) without jumps.
+        public void SyncHeight(bool instant)
+        {
+            // A full layout pass: measuring only "views" would keep the old size of rows that changed inside it.
+            UpdateLayout();
+            views.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            var want = views.DesiredSize.Height;
+            viewHeight = instant || Math.Abs(want - viewHeight) < 0.3 ? want : viewHeight + (want - viewHeight) * 0.32;
+            if (viewport.Height != viewHeight) viewport.Height = viewHeight;
         }
 
         // Segment animation, called ~30x per second. The bar fills segment by segment with the 1-second level (calm,
@@ -243,6 +448,11 @@ namespace Kopfhoererpegel
 
         public void Animate(Reading r)
         {
+            Observe(r);
+            bool instant = !IsVisible || Opacity < 0.05;
+            AnimateTexts(r, instant);
+            AnimateIntro(1 / 30.0);
+            SyncHeight(instant);
             var s = StatusOf(r);
             var playing = s != Status.Off && s != Status.Idle;
             var target = playing ? r.Level : ScaleMin - 10;
@@ -289,13 +499,15 @@ namespace Kopfhoererpegel
 
         static Color Blend(Color a, Color b, double t)
         {
-            Func<byte, byte, byte> mix = (x, y) => (byte)Math.Round(x + (y - x) * t);
-            return Color.FromArgb(mix(a.A, b.A), mix(a.R, b.R), mix(a.G, b.G), mix(a.B, b.B));
+            return Color.FromArgb(Mix(a.A, b.A, t), Mix(a.R, b.R, t), Mix(a.G, b.G, t), Mix(a.B, b.B, t));
         }
 
+        static byte Mix(byte x, byte y, double t) { return (byte)Math.Round(x + (y - x) * t); }
+
         // ---- settings view (right click on the tray icon) ----------------------------------------------------------
-        // Left: "Mit Windows starten" to tick, below it "Kalibrierung", which unfolds its buttons on hover.
-        // Right: a big "Beenden" button with "Neu starten" as a link underneath.
+        // Left, from the bottom: "Mit Windows starten" with the round status icon as its tick, above it "Kalibrierung".
+        // A click on it lets a bubble with a short explanation and the buttons rise above it (the card grows at its top).
+        // Right: a big "Beenden", "Neu starten" below.
 
         public Action Quit, Restart;
         public Func<bool> AutostartOn;
@@ -308,11 +520,15 @@ namespace Kopfhoererpegel
         readonly StackPanel levelView = new StackPanel();
         readonly Grid views = new Grid();
         readonly StackPanel settingsView = new StackPanel();
-        readonly Border check = new Border();
+        readonly Ellipse check = new Ellipse();
         readonly Path checkMark = new Path();
         readonly TextBlock calibValue = new TextBlock();
         readonly StackPanel calibOptions = new StackPanel { Orientation = Orientation.Horizontal };
-        readonly TranslateTransform optionsSlide = new TranslateTransform();
+        readonly Border optionsWrap = new Border(), bubble = new Border();
+        readonly ScaleTransform bubbleScale = new ScaleTransform();
+        TextBlock calibLabel;
+        Path calibChevron;
+        bool calibHover;
         readonly RotateTransform chevronTurn = new RotateTransform();
         readonly Border quit = new Border();
         readonly TextBlock restart = new TextBlock();
@@ -320,6 +536,7 @@ namespace Kopfhoererpegel
         readonly DispatcherTimer anim = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(15) };
         double expand, expandTarget;       // 0 = calibration buttons folded away, 1 = unfolded
         double viewMix = 1;                // fade-in of the view that just became visible
+        double optionsHeight = 40;     // bubble plus gap, measured once
 
         static SolidColorBrush Brush(Color c) { return new SolidColorBrush(c); }
         static Color Alpha(Color c, byte a) { return Color.FromArgb(a, c.R, c.G, c.B); }
@@ -329,62 +546,83 @@ namespace Kopfhoererpegel
             var v = settingsView;
             v.Margin = new Thickness(28, 18, 28, 16);
             v.Width = BarWidth;
-            v.Children.Add(new TextBlock { Text = "Einstellungen", FontSize = 15, FontWeight = FontWeights.SemiBold, Foreground = Brush(Muted) });
 
-            // Check box in the style of the card: rounded square, green with a dark tick when on.
+            // Tick in the form of the status icon: a ring when off, green with the dark check when on.
+            var box = new Grid { Width = 22, Height = 22, VerticalAlignment = VerticalAlignment.Center };
             check.Width = check.Height = 22;
-            check.CornerRadius = new CornerRadius(7);
-            check.BorderThickness = new Thickness(1.6);
-            checkMark.Data = Geometry.Parse("M5.6,11.2 L9.2,14.6 L16.2,7.4");
+            check.StrokeThickness = 1.6;
+            checkMark.Data = Geometry.Parse("M6.4,11.4 L9.6,14.4 L15.6,7.8");
             checkMark.Stroke = Brush(Dark);
-            checkMark.StrokeThickness = 2.4;
+            checkMark.StrokeThickness = 2.2;
             checkMark.StrokeStartLineCap = checkMark.StrokeEndLineCap = PenLineCap.Round;
             checkMark.StrokeLineJoin = PenLineJoin.Round;
-            checkMark.Margin = new Thickness(-1.6);
-            check.Child = checkMark;
-            var autoText = new TextBlock { Text = "Mit Windows starten", FontSize = 16, Foreground = Brush(Text), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 1) };
-            var auto = new StackPanel { Orientation = Orientation.Horizontal, Background = Brushes.Transparent, Cursor = System.Windows.Input.Cursors.Hand, VerticalAlignment = VerticalAlignment.Top };
-            auto.Children.Add(check);
+            box.Children.Add(check);
+            box.Children.Add(checkMark);
+            var autoText = new TextBlock { Text = "Mit Windows starten", FontSize = 16, Foreground = Brush(Text), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(9, 0, 0, 1) };
+            var auto = new StackPanel { Orientation = Orientation.Horizontal, Background = Brushes.Transparent, Cursor = System.Windows.Input.Cursors.Hand, Margin = new Thickness(0, 12, 0, 0) };
+            auto.Children.Add(box);
             auto.Children.Add(autoText);
             auto.MouseEnter += delegate { HoverAutostart(true); };
             auto.MouseLeave += delegate { HoverAutostart(false); };
             auto.MouseLeftButtonUp += delegate { if (SetAutostart != null) SetAutostart(!AutostartOn()); RefreshSettings(); };
             autostartRow = auto;
 
-            // "Kalibrierung  106 dB ⌄": hovering unfolds the buttons below.
+            // "Kalibrierung  106 dB ˄": a click opens the bubble above it, another click closes it.
             var chevron = new Path
             {
-                Data = Geometry.Parse("M0,0 L5,5 L10,0"), Stroke = Brush(Muted), StrokeThickness = 1.8, Width = 10, Height = 5,
+                Data = Geometry.Parse("M0,5 L5,0 L10,5"), Stroke = Brush(Muted), StrokeThickness = 1.8, Width = 10, Height = 5,
                 StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round,
                 VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(9, 2, 0, 0),
                 RenderTransform = chevronTurn, RenderTransformOrigin = new Point(0.5, 0.5)
             };
             calibValue.FontSize = 16; calibValue.Foreground = Brush(Muted); calibValue.Margin = new Thickness(8, 0, 0, 0);
-            var calib = new StackPanel { Orientation = Orientation.Horizontal, Background = Brushes.Transparent, Margin = new Thickness(0, 12, 0, 0) };
+            var calib = new StackPanel { Orientation = Orientation.Horizontal, Background = Brushes.Transparent, Margin = new Thickness(1, 0, 0, 0), Cursor = System.Windows.Input.Cursors.Hand };
             calib.Children.Add(new TextBlock { Text = "Kalibrierung", FontSize = 16, Foreground = Brush(Text) });
             calib.Children.Add(calibValue);
             calib.Children.Add(chevron);
-            calib.MouseEnter += delegate { Unfold(true); };
-            calib.MouseLeave += delegate { MaybeFold(); };
+            calib.MouseLeftButtonUp += delegate { Unfold(expandTarget < 0.5); };
+            calib.MouseEnter += delegate { calibHover = true; RefreshSettings(); };
+            calib.MouseLeave += delegate { calibHover = false; RefreshSettings(); };
+            calibLabel = (TextBlock)calib.Children[0];
+            calibChevron = chevron;
             calibRow = calib;
 
-            // The buttons unfold under "Kalibrierung" in the left column, so both views of the card are the same height.
-            calibOptions.Margin = new Thickness(0, 8, 0, 0);
-            calibOptions.RenderTransform = optionsSlide;
+            // The bubble sits in a box over the whole width that opens upwards, so it rises out from behind the rows below.
             calibOptions.Background = Brushes.Transparent;
+            calibOptions.Margin = new Thickness(0, 10, 0, 0);
             calibOptions.Children.Add(Pill("−1 dB", () => GetCalibration() - 1));
             calibOptions.Children.Add(Pill("+1 dB", () => GetCalibration() + 1));
-            var reset = Pill("", () => DefaultCalibration);
+            var reset = Pill("", () => DefaultCalibration);  // Segoe "Refresh"
             ((TextBlock)reset.Child).FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
             ((TextBlock)reset.Child).FontSize = 13;
             reset.Width = 30; reset.Padding = new Thickness(0, 1, 0, 0);
             ((TextBlock)reset.Child).HorizontalAlignment = HorizontalAlignment.Center;
             calibOptions.Children.Add(reset);
-            calibOptions.MouseLeave += delegate { MaybeFold(); };
-            var left = new StackPanel();
-            left.Children.Add(auto);
+            var explain = new TextBlock
+            {
+                Text = "Der Pegel wird aus dem Ton berechnet, nicht im Ohr gemessen. Zeigt die Karte mehr oder weniger als dein iPhone, gleichst du das hier Schritt für Schritt an.",
+                FontSize = 13, Foreground = Brush(Color.FromRgb(0xC8, 0xC8, 0xC8)), TextWrapping = TextWrapping.Wrap, LineHeight = 18
+            };
+            var inner = new StackPanel();
+            inner.Children.Add(explain);
+            inner.Children.Add(calibOptions);
+            bubble.Child = inner;
+            bubble.Background = Brush(Color.FromArgb(0x1E, 0xFF, 0xFF, 0xFF));
+            bubble.BorderBrush = Brush(Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF));
+            bubble.BorderThickness = new Thickness(1);
+            bubble.CornerRadius = new CornerRadius(18);
+            bubble.Padding = new Thickness(14, 11, 12, 12);
+            bubble.VerticalAlignment = VerticalAlignment.Top;
+            bubble.RenderTransform = bubbleScale;
+            bubble.RenderTransformOrigin = new Point(0.2, 1);
+            optionsWrap.ClipToBounds = true;
+            optionsWrap.Background = Brushes.Transparent;
+            optionsWrap.Child = bubble;
+            bubble.Measure(new Size(BarWidth, double.PositiveInfinity));
+            optionsHeight = Math.Ceiling(bubble.DesiredSize.Height) + 12;
+            var left = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom };
             left.Children.Add(calib);
-            left.Children.Add(calibOptions);
+            left.Children.Add(auto);
 
             // Big "Beenden" on the right, "Neu starten" as a link under it.
             quit.Width = 112; quit.Height = 50;
@@ -396,17 +634,18 @@ namespace Kopfhoererpegel
             quit.MouseLeftButtonUp += delegate { if (Quit != null) Quit(); };
             HoverQuit(false);
             restart.Text = "Neu starten"; restart.FontSize = 14; restart.HorizontalAlignment = HorizontalAlignment.Center;
-            restart.Margin = new Thickness(0, 8, 0, 0); restart.Cursor = System.Windows.Input.Cursors.Hand;
-            restart.Background = Brushes.Transparent; restart.Padding = new Thickness(6, 0, 6, 2);
+            restart.Margin = new Thickness(0, 6, 0, 0); restart.Cursor = System.Windows.Input.Cursors.Hand;
+            restart.Background = Brushes.Transparent; restart.Padding = new Thickness(6, 0, 6, 0);
             restart.MouseEnter += delegate { HoverRestart(true); };
             restart.MouseLeave += delegate { HoverRestart(false); };
             restart.MouseLeftButtonUp += delegate { if (Restart != null) Restart(); };
             HoverRestart(false);
-            var right = new StackPanel { Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            var right = new StackPanel { Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Bottom };
             right.Children.Add(quit);
             right.Children.Add(restart);
 
-            var grid = new Grid { Margin = new Thickness(0, 8, 0, 0) };
+            v.Children.Add(optionsWrap);
+            var grid = new Grid();
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             Grid.SetColumn(right, 1);
@@ -448,41 +687,41 @@ namespace Kopfhoererpegel
         public void RefreshSettings()
         {
             var auto = AutostartOn != null && AutostartOn();
-            check.Background = auto ? Brush(Green) : Brushes.Transparent;
-            check.BorderBrush = Brush(auto ? Green : Color.FromArgb(autostartHover ? (byte)0xB0 : (byte)0x70, 0xFF, 0xFF, 0xFF));
+            check.Fill = auto ? Brush(Green) : Brushes.Transparent;
+            check.Stroke = auto ? null : Brush(Color.FromArgb(autostartHover ? (byte)0xB0 : (byte)0x70, 0xFF, 0xFF, 0xFF));
+            check.Width = check.Height = auto ? 22 : 20.4;
             checkMark.Visibility = auto ? Visibility.Visible : Visibility.Hidden;
             calibValue.Text = GetCalibration != null ? GetCalibration().ToString("0") + " dB" : "";
+            if (calibChevron != null) calibChevron.Stroke = Brush(calibHover || expandTarget > 0.5 ? Text : Muted);
         }
 
         public void Unfold(bool open, bool instant = false)
         {
             expandTarget = open ? 1 : 0;
-            if (instant) { expand = expandTarget; ApplyExpand(); }
+            RefreshSettings();
+            if (instant) { expand = expandTarget; ApplyExpand(); SyncHeight(true); }
             else anim.Start();
-        }
-
-        // Folds the buttons away once the mouse is neither on "Kalibrierung" nor on the buttons.
-        void MaybeFold()
-        {
-            Dispatcher.BeginInvoke(new Action(() => { if (!calibRow.IsMouseOver && !calibOptions.IsMouseOver) Unfold(false); }), DispatcherPriority.Input);
         }
 
         void AnimStep()
         {
-            var speed = expandTarget > expand ? 0.22 : 0.3;
-            expand += (expandTarget - expand) * speed;
-            if (Math.Abs(expandTarget - expand) < 0.01) expand = expandTarget;
+            // Fixed pace with an eased curve: opening takes ~380 ms, closing ~300 ms; a click midway just turns around.
+            var rate = 0.015 / (expandTarget > expand ? 0.38 : 0.3);
+            expand += Math.Sign(expandTarget - expand) * Math.Min(Math.Abs(expandTarget - expand), rate);
             viewMix = Math.Min(1, viewMix + 0.12);
             ApplyExpand();
+            if (SettingsShown && viewMix >= 1) SyncHeight(true);   // the card follows the bubble exactly
             if (expand == expandTarget && viewMix >= 1) anim.Stop();
         }
 
         void ApplyExpand()
         {
-            calibOptions.Opacity = expand;
-            optionsSlide.Y = -10 * (1 - expand);
-            chevronTurn.Angle = 180 * expand;
-            calibOptions.IsHitTestVisible = expand > 0.5;
+            var e = Smooth01(expand);
+            optionsWrap.Height = optionsHeight * e;
+            bubble.Opacity = Smooth01((expand - 0.15) / 0.75);
+            bubbleScale.ScaleX = bubbleScale.ScaleY = 0.94 + 0.06 * e;
+            chevronTurn.Angle = 180 * e;
+            bubble.IsHitTestVisible = expand > 0.5;
             var eased = 1 - Math.Pow(1 - viewMix, 3);
             (SettingsShown ? (UIElement)settingsView : levelView).Opacity = eased;
         }
@@ -496,8 +735,9 @@ namespace Kopfhoererpegel
             if (settings) RefreshSettings();
             Unfold(false, true);
             HoverQuit(false); HoverRestart(false);
-            settingsView.Visibility = settings ? Visibility.Visible : Visibility.Hidden;
-            levelView.Visibility = settings ? Visibility.Hidden : Visibility.Visible;
+            settingsView.Visibility = settings ? Visibility.Visible : Visibility.Collapsed;
+            levelView.Visibility = settings ? Visibility.Collapsed : Visibility.Visible;
+            if (instant) SyncHeight(true);
             viewMix = instant ? 1 : 0;
             ApplyExpand();
             if (!instant) anim.Start();
@@ -505,8 +745,6 @@ namespace Kopfhoererpegel
 
         [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr hWnd, int index);
         [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr hWnd, int index, int value);
-        [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hWnd, out WinRect rect);
-        [StructLayout(LayoutKind.Sequential)] struct WinRect { public int Left, Top, Right, Bottom; }
 
         // Clicks on the card never take the focus away from the window you are working in.
         void NoActivate()
@@ -519,10 +757,11 @@ namespace Kopfhoererpegel
         public bool CursorOnCard()
         {
             if (!IsVisible) return false;
-            WinRect r;
-            if (!GetWindowRect(new WindowInteropHelper(this).Handle, out r)) return false;
+            if (PresentationSource.FromVisual(card) == null) return false;
+            var a = card.PointToScreen(new Point(0, 0));
+            var b = card.PointToScreen(new Point(card.ActualWidth, card.ActualHeight));
             var p = System.Windows.Forms.Cursor.Position;
-            return p.X >= r.Left && p.X < r.Right && p.Y >= r.Top && p.Y < r.Bottom;
+            return p.X >= a.X && p.X < b.X && p.Y >= a.Y && p.Y < b.Y;
         }
 
         // ---- screenshot renderer (Shots.cs) ----
@@ -532,18 +771,21 @@ namespace Kopfhoererpegel
         public void SetMixForRender(double mix, double unfold)
         {
             viewMix = mix; expand = unfold; ApplyExpand();
+            SyncHeight(true);
         }
 
         // Background picture from a given image (scene pixels) instead of the screen.
         public void UseBackdrop(BitmapSource picture, double xDip, double yDip, double pxPerDip)
         {
             int pad = (int)Math.Ceiling(BlurRadius * pxPerDip);
-            int x0 = Math.Max(0, (int)(xDip * pxPerDip) - pad), y0 = Math.Max(0, (int)(yDip * pxPerDip) - pad);
+            int x0 = Math.Max(0, (int)(xDip * pxPerDip) - pad), y0 = Math.Max(0, (int)((yDip - GrowRoom) * pxPerDip) - pad);
             int x1 = Math.Min(picture.PixelWidth, (int)Math.Ceiling((xDip + card.ActualWidth) * pxPerDip) + pad);
             int y1 = Math.Min(picture.PixelHeight, (int)Math.Ceiling((yDip + card.ActualHeight) * pxPerDip) + pad);
             backdrop.Source = new CroppedBitmap(picture, new Int32Rect(x0, y0, x1 - x0, y1 - y0));
             backdrop.Width = (x1 - x0) / pxPerDip; backdrop.Height = (y1 - y0) / pxPerDip;
-            Canvas.SetLeft(backdrop, x0 / pxPerDip - xDip); Canvas.SetTop(backdrop, y0 / pxPerDip - yDip);
+            Canvas.SetLeft(backdrop, x0 / pxPerDip - xDip);
+            backdropTop = y0 / pxPerDip - yDip; backdropCardHeight = card.ActualHeight;
+            KeepBackdrop();
         }
 
         // Position of an element of the settings view on the card (for the mouse pointer in the GIFs).
@@ -563,6 +805,9 @@ namespace Kopfhoererpegel
             if (!IsVisible)
             {
                 Opacity = 0;
+                // Opens in the current state, without transitions; they only play while the card is visible.
+                AnimateTexts(current, true);
+                SyncHeight(true);
                 base.Show();
                 UpdateLayout();
             }
@@ -576,9 +821,8 @@ namespace Kopfhoererpegel
             UpdateLayout();
             // The background picture is taken while the card is still invisible: Windows screen copies include layered
             // windows, so a live refresh would blur the card into itself.
-            if (fresh) CaptureBehind();
-            FadeTo(1, 180);
-            slide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(6, 0, TimeSpan.FromMilliseconds(260)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+            if (fresh) { CaptureBehind(); StartIntro(); }
+            FadeTo(1, 420);
         }
 
         // Fades out slowly (never abruptly).
@@ -588,6 +832,35 @@ namespace Kopfhoererpegel
             FadingOut = true;
             Pinned = false;
             FadeTo(0, 450);
+        }
+    }
+
+    // A text that changes by fading out and in again. Asked for a new text while it fades, it only changes its goal:
+    // nothing piles up, nothing is cut off, and it always settles on the latest text.
+    class SmoothText
+    {
+        readonly TextBlock block;
+        string target = "";
+        double level = 1;    // 0..1, eased into the opacity
+        public SmoothText(TextBlock b) { block = b; block.Text = ""; }
+
+        public void Set(string text, bool instant)
+        {
+            target = text ?? "";
+            if (instant) { block.Text = target; level = 1; block.Opacity = 1; }
+        }
+
+        // One frame (30 per second): ~200 ms out, ~260 ms in.
+        public void Step()
+        {
+            if (block.Text != target)
+            {
+                level = Math.Max(0, level - 1 / (0.2 * 30));
+                if (level <= 0) block.Text = target;
+            }
+            else level = Math.Min(1, level + 1 / (0.26 * 30));
+            double t = level;
+            block.Opacity = t * t * (3 - 2 * t);
         }
     }
 }

@@ -83,7 +83,10 @@ namespace Kopfhoererpegel
                     lastScan = DateTime.Now;
                     try
                     {
-                        var found = CoreAudio.ActiveRenderEndpoints(enumerator).Where(IsAirPods).ToList();
+                        // Released right away instead of waiting for the garbage collector (the scan runs every 2 s).
+                        var all = CoreAudio.ActiveRenderEndpoints(enumerator);
+                        foreach (var other in all.Where(e => !IsAirPods(e))) Marshal.ReleaseComObject(other.Device);
+                        var found = all.Where(IsAirPods).ToList();
                         foreach (var gone in captures.Keys.Where(id => found.All(f => f.Id != id)).ToList())
                         {
                             captures[gone].Dispose();
@@ -139,7 +142,10 @@ namespace Kopfhoererpegel
                     r.History = history.ToArray();
                     lock (gate) current = r;
                 }
-                Thread.Sleep(15);
+                // Wakes up for the next tick, or after 40 ms to empty the capture buffer (it holds 200 ms).
+                // Without AirPods there is nothing to read: only the tick (and every 2 s the device scan).
+                var wait = (int)(nextTick - DateTime.Now).TotalMilliseconds;
+                Thread.Sleep(Math.Max(1, Math.Min(captures.Count > 0 ? 40 : TickMs, wait)));
             }
             foreach (var c in captures.Values) c.Dispose();
         }
@@ -159,6 +165,8 @@ namespace Kopfhoererpegel
             readonly double[] ring = new double[WindowTicks];
             int ringPos;
             double energy;  // sum of A-weighted squared samples (mean over channels) since the last tick
+            float[] floats = new float[0];
+            byte[] raw = new byte[0];
 
             public Capture(CoreAudio.Endpoint e, string name)
             {
@@ -204,9 +212,29 @@ namespace Kopfhoererpegel
             void Accumulate(IntPtr data, int frames)
             {
                 int ch = format.Channels, bytes = format.BitsPerSample / 8;
-                var raw = new byte[frames * format.BlockAlign];
-                Marshal.Copy(data, raw, 0, raw.Length);
                 double sum = 0;
+                // The usual case (Windows mixes in 32-bit float): straight into a reused float buffer.
+                if (format.IsFloat && bytes == 4)
+                {
+                    int n = frames * ch;
+                    if (floats.Length < n) floats = new float[n];
+                    Marshal.Copy(data, floats, 0, n);
+                    for (int f = 0, o = 0; f < frames; f++)
+                    {
+                        double frame = 0;
+                        for (int c = 0; c < ch; c++, o++)
+                        {
+                            var w = weighting[c].Process(floats[o]);
+                            frame += w * w;
+                        }
+                        sum += frame / ch;
+                    }
+                    energy += sum;
+                    return;
+                }
+                int size = frames * format.BlockAlign;
+                if (raw.Length < size) raw = new byte[size];
+                Marshal.Copy(data, raw, 0, size);
                 for (int f = 0; f < frames; f++)
                 {
                     double frame = 0;
@@ -268,6 +296,25 @@ namespace Kopfhoererpegel
         }
 
         // --probe <file>: lists the endpoints and records 4 s of levels (for checking without the UI).
+        // Name of the connected AirPods ("AirPods Pro 3"), or null. Used by the setup check.
+        public static string ConnectedAirPods()
+        {
+            string name = null;
+            var t = new Thread(() =>
+            {
+                try
+                {
+                    var e = CoreAudio.ActiveRenderEndpoints(CoreAudio.CreateEnumerator()).FirstOrDefault(IsAirPods);
+                    if (e != null) name = ShortName(e);
+                }
+                catch { }
+            });
+            t.SetApartmentState(ApartmentState.MTA);
+            t.Start();
+            t.Join(4000);
+            return name;
+        }
+
         public static void Probe(string file)
         {
             var sb = new StringBuilder();

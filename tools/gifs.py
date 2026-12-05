@@ -1,6 +1,6 @@
 """Makes the README pictures from the frames of `Kopfhoererpegel.exe --render-shots <dir> <wallpaper>`.
 
-python tools/gifs.py <dir> <target>   ->  <target>/pegel-ablauf.gif, einstellungen-ablauf.gif, titelbild.png, einstellungen.png
+python tools/gifs.py <dir> <target>   ->  <target>/musik-ablauf.webp, pegel-ablauf.gif, einstellungen-ablauf.gif, titelbild.png, einstellungen.png
 """
 import shutil
 import sys
@@ -10,6 +10,10 @@ from PIL import Image
 
 src, dst = Path(sys.argv[1]), Path(sys.argv[2])
 dst.mkdir(parents=True, exist_ok=True)
+# The music player has soft colour gradients that band badly in a 256-colour GIF: animated WebP instead.
+musik = [Image.open(f).convert("RGB").resize((900, 507), Image.LANCZOS) for f in sorted((src / "frames-musik").glob("*.png"))]
+if musik:
+    musik[0].save(dst / "musik-ablauf.webp", save_all=True, append_images=musik[1:], duration=50, loop=0, quality=80, method=4)
 for name in ("pegel", "einstellungen"):
     files = sorted((src / f"frames-{name}").glob("*.png"))
     frames = [Image.open(f).convert("RGB").resize((900, 507), Image.LANCZOS) for f in files]

@@ -25,7 +25,7 @@ namespace Kopfhoererpegel
         const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
         // --probe <file>: endpoint + level check without UI. --render-tray <dir>: tray icon states as PNG.
-        // --render-icon <file.ico>: app icon. --render-shots <dir> <wallpaper>: README pictures and GIF frames.
+        // --render-icon <file.ico>: app icon. --render-shots <dir> <wallpaper> [record picture]: README pictures and GIF frames.
         // --demo: fake levels (for looking at the card without audio). --show: open the card pinned at start.
         [STAThread]
         public static int Main(string[] args)
@@ -33,7 +33,9 @@ namespace Kopfhoererpegel
             if (args.Length == 2 && args[0] == "--probe") { Meter.Probe(args[1]); return 0; }
             if (args.Length == 2 && args[0] == "--render-tray") { RenderTrayStates(args[1]); return 0; }
             if (args.Length == 2 && args[0] == "--render-icon") { Shots.SaveIcon(args[1]); return 0; }
-            if (args.Length == 3 && args[0] == "--render-shots") { Shots.Render(args[1], args[2]); return 0; }
+            if ((args.Length == 3 || args.Length == 4) && args[0] == "--render-shots") { Shots.Render(args[1], args[2], args.Length == 4 ? args[3] : null); return 0; }
+            if (args.Length == 2 && args[0] == "--render-setup") { SetupWindow.RenderPages(args[1]); return 0; }
+            if (WantsSetup(args)) return RunSetup(args);
             using (var single = new Mutex(false, "Hendrik4K.Kopfhoererpegel"))
             {
                 // After "Neu starten" the new instance waits until the old one has let go.
@@ -91,13 +93,20 @@ namespace Kopfhoererpegel
                 AnimateTray(Current());
 
                 // 30 fps: bar animation, tray state, hover check. Texts 4x per second.
+                // Without AirPods (no icon, no card) nothing moves: then 4 checks per second are enough.
                 int frame = 0;
-                var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
+                var fast = TimeSpan.FromMilliseconds(33);
+                var slow = TimeSpan.FromMilliseconds(250);
+                var timer = new DispatcherTimer { Interval = fast };
                 timer.Tick += delegate
                 {
                     var r = Current();
+                    var dt = timer.Interval.TotalSeconds;
                     AnimateTray(r);
-                    if (!popup.IsVisible) return;
+                    var idle = !tray.Visible && !popup.IsVisible;
+                    if (timer.Interval != (idle ? slow : fast)) timer.Interval = idle ? slow : fast;
+                    // While hidden the card still counts how long the music has been quiet.
+                    if (!popup.IsVisible) { popup.Observe(r, dt); return; }
                     popup.Animate(r);
                     if (frame++ % 8 == 0) popup.Render(r);
                     if (popup.Pinned || popup.FadingOut || DateTime.Now < noticeUntil) return;
@@ -112,11 +121,59 @@ namespace Kopfhoererpegel
                 else if (!args.Contains("--autostart") && !args.Contains("--restart"))
                     app.Dispatcher.BeginInvoke(new Action(ShowNotice), DispatcherPriority.ApplicationIdle);
                 new Thread(() => { while (wake.WaitOne()) app.Dispatcher.BeginInvoke(new Action(ShowNotice)); }) { IsBackground = true }.Start();
+                // The setup asks the app to quit before it replaces or removes the exe.
+                var quit = new EventWaitHandle(false, EventResetMode.AutoReset, SetupPaths.ExitEvent);
+                new Thread(() => { if (quit.WaitOne()) app.Dispatcher.BeginInvoke(new Action(() => popup.Quit())); }) { IsBackground = true }.Start();
                 app.Run();
                 tray.Dispose();
                 single.ReleaseMutex();
             }
             return 0;
+        }
+
+        // The downloaded exe is the setup; the installed copy (and every start with an app switch) is the app.
+        static bool WantsSetup(string[] args)
+        {
+            if (args.Contains("--setup") || args.Contains("--uninstall") || args.Contains("--quiet")) return true;
+            if (args.Any(a => a == "--app" || a == "--autostart" || a == "--restart" || a == "--show" || a == "--demo")) return false;
+            return !SetupPaths.IsInstalledCopy;
+        }
+
+        static int RunSetup(string[] args)
+        {
+            // From the installed copy (Apps "Change"/"Uninstall"): run a temp copy, so the installed file can be replaced or removed.
+            if (SetupPaths.IsInstalledCopy)
+            {
+                string temp = Path.Combine(Path.GetTempPath(), "Kopfhoererpegel-setup-" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".exe");
+                File.Copy(SetupPaths.Self, temp, true);
+                string pass = string.Join(" ", args.Where(a => a.StartsWith("--")).ToArray()) + " --from-temp";
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(temp, pass) { UseShellExecute = false, WorkingDirectory = Path.GetTempPath() });
+                return 0;
+            }
+            var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
+            app.DispatcherUnhandledException += (s, e) => { Log(e.Exception); SetupLog.Write("Unexpected: " + e.Exception); e.Handled = true; };
+            var window = new SetupWindow(args.Contains("--uninstall") ? "remove" : args.Contains("--setup") ? "setup" : null) { Quiet = args.Contains("--quiet") };
+            app.Run(window);
+            if (args.Contains("--from-temp")) SetupOps.DeleteSelfLater();
+            return window.ExitCode;
+        }
+
+        // "Ohr immer in der Taskleiste" from the setup: Windows has an entry for the icon only after it was shown once.
+        static DateTime promoteUntil = DateTime.MinValue, nextPromote = DateTime.MinValue;
+
+        static void PromoteTrayIfAsked()
+        {
+            if (DateTime.Now > promoteUntil || !SetupOps.TrayPending) return;
+            try
+            {
+                if (!SetupOps.PromoteTray(Forms.Application.ExecutablePath)) return;
+                File.Delete(SetupPaths.TrayMarker);
+                promoteUntil = DateTime.MinValue;
+                // Explorer reads the setting when the icon is added: add it once more.
+                tray.Visible = false;
+                tray.Visible = true;
+            }
+            catch (Exception e) { Log(e); promoteUntil = DateTime.MinValue; }
         }
 
         static bool opening;
@@ -191,7 +248,7 @@ namespace Kopfhoererpegel
         // ---- tray icon ----
 
         static double trayBeat = 0.5;  // 0 = quieter than average, 1 = on a beat (same idea as the card)
-        static string trayKey = "";
+        static long trayKey = -1;
 
         // Three dots under the ear. Which ones pulse with the beat depends on the status (the outer pulsing dot
         // strongly, the inner one gently, in fixed steps like the card):
@@ -208,7 +265,9 @@ namespace Kopfhoererpegel
             {
                 tray.Visible = show;
                 if (!show) popup.FadeOut();
+                if (show && SetupOps.TrayPending) promoteUntil = DateTime.Now.AddSeconds(30);
             }
+            if (promoteUntil != DateTime.MinValue && DateTime.Now >= nextPromote) { nextPromote = DateTime.Now.AddSeconds(1); PromoteTrayIfAsked(); }
             var playing = s != Status.Off && s != Status.Idle;
             var deviation = playing && !double.IsNaN(r.Fast) ? r.Fast - r.Level : -4;
             var k = Math.Max(0, Math.Min(1, 0.5 + deviation / 8));
@@ -221,15 +280,33 @@ namespace Kopfhoererpegel
                      : new double[] { 0, 0, 0 };
 
             var light = TaskbarIsLight();
-            var key = s + "|" + string.Join(",", dots.Select(d => Math.Round(d * 20))) + "|" + light;
+            // Everything that changes the picture in one number (no strings 30x per second).
+            var size = Forms.SystemInformation.SmallIconSize.Width;
+            long key = ((long)s * 2 + (light ? 1 : 0)) * 256 + size;
+            foreach (var d in dots) key = key * 32 + (long)Math.Round(d * 20);
             if (key == trayKey) return;
             trayKey = key;
-            using (var bmp = RenderTray(Forms.SystemInformation.SmallIconSize.Width, s, dots, light))
+            // With music the dots change several times per second, but there are only a few dozen different pictures:
+            // each one is drawn once and then reused.
+            Drawing.Icon icon;
+            if (!trayIcons.TryGetValue(key, out icon))
             {
-                var old = tray.Icon;
-                tray.Icon = Drawing.Icon.FromHandle(bmp.GetHicon());
-                if (old != null) { DestroyIcon(old.Handle); old.Dispose(); }
+                if (trayIcons.Count > 400) ClearTrayIcons();
+                using (var bmp = RenderTray(size, s, dots, light)) icon = Drawing.Icon.FromHandle(bmp.GetHicon());
+                trayIcons[key] = icon;
             }
+            tray.Icon = icon;
+        }
+
+        static readonly System.Collections.Generic.Dictionary<long, Drawing.Icon> trayIcons = new System.Collections.Generic.Dictionary<long, Drawing.Icon>();
+
+        // Only if something unexpected keeps producing new pictures (e.g. many DPI changes).
+        static void ClearTrayIcons()
+        {
+            var current = tray.Icon;
+            foreach (var i in trayIcons.Values)
+                if (i != current) { DestroyIcon(i.Handle); i.Dispose(); }
+            trayIcons.Clear();
         }
 
         static double Step(double v, int levels)

@@ -130,21 +130,25 @@ namespace Kopfhoererpegel
             var list = new List<Endpoint>();
             IMMDeviceCollection devices;
             if (enumerator.EnumAudioEndpoints(0, DEVICE_STATE_ACTIVE, out devices) != 0) return list;
-            int count;
-            devices.GetCount(out count);
-            for (int i = 0; i < count; i++)
+            try
             {
-                IMMDevice device;
-                if (devices.Item(i, out device) != 0) continue;
-                string id;
-                device.GetId(out id);
-                list.Add(new Endpoint
+                int count;
+                devices.GetCount(out count);
+                for (int i = 0; i < count; i++)
                 {
-                    Id = id, Device = device,
-                    Name = ReadString(device, DeviceFriendlyName) ?? "",
-                    InterfaceName = ReadString(device, InterfaceFriendlyName) ?? ""
-                });
+                    IMMDevice device;
+                    if (devices.Item(i, out device) != 0) continue;
+                    string id;
+                    device.GetId(out id);
+                    list.Add(new Endpoint
+                    {
+                        Id = id, Device = device,
+                        Name = ReadString(device, DeviceFriendlyName) ?? "",
+                        InterfaceName = ReadString(device, InterfaceFriendlyName) ?? ""
+                    });
+                }
             }
+            finally { Marshal.ReleaseComObject(devices); }
             return list;
         }
 

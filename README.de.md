@@ -1,25 +1,33 @@
-# <img src="docs/icon.png" height="40" alt=""> Kopfhörerpegel – AirPods-Lautstärke in dB unter Windows <a href="README.md"><img align="right" src="docs/flag-gb.svg" height="22" alt="English" title="English"></a><a href="README.de.md"><img align="right" src="docs/flag-de.svg" height="22" alt="Deutsch" title="Deutsch"></a><img align="right" src="docs/sprache.svg" height="22" alt="Sprache" title="Sprache wählen">
+<p align="right"><a href="README.de.md"><img src="docs/flag-de.svg" height="22" alt="Deutsch" title="Deutsch"></a>&nbsp;<a href="README.md"><img src="docs/flag-gb.svg" height="22" alt="English" title="English"></a></p>
+
+# <img src="docs/icon.png" height="40" alt=""> Kopfhörerpegel – AirPods-Lautstärke in dB unter Windows
 
 **Wie der Kopfhörerpegel auf dem iPhone, nur für Windows: Sieh eine funktional gleiche Dezibel-Anzeige statt Prozenten. Deine AirPods, berechnet wie auf deinem Handy.**
 
 <p align="center"><img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6" alt="Windows 10 | 11"> <a href="https://github.com/Hendrik4K/Kopfhoererpegel/releases/latest"><img src="https://img.shields.io/github/v/release/Hendrik4K/Kopfhoererpegel?label=Version&color=30D158" alt="Version"></a> <img src="https://img.shields.io/badge/Stream%20Deck-Plugin-1F1F1F" alt="Stream Deck Plugin"> <img src="https://img.shields.io/badge/AirPods-alle%20Modelle-555" alt="AirPods"></p>
 
-<p align="center"><img src="docs/pegel-ablauf.gif" width="820" alt="Maus auf das Ohr-Symbol in der Taskleiste: die Karte zeigt den Pegel live, von OK über Laut bis Sehr laut"></p>
+<p align="center"><img src="docs/musik-ablauf.webp" width="820" alt="Ein Musikplayer läuft, die Maus geht aufs Ohr in der Taskleiste: die Karte zeigt den Pegel des Lieds live, von OK über Laut bis kurz Sehr laut"></p>
 
 Super verständliche Oberfläche mit kleinen Warnungen, falls es mal zu laut wird. Selbsterklärend, einfach bedienbar.
 
-**⬇ [Kostenlos für Windows](https://github.com/Hendrik4K/Kopfhoererpegel/releases/latest/download/Kopfhoererpegel.exe)** · **[Kostenlos für Stream Deck](https://github.com/Hendrik4K/Kopfhoererpegel/releases/latest/download/Headphone-Level.streamDeckPlugin)** (Doppelklick installiert es in Stream Deck)  
+<p align="center"><a href="https://github.com/Hendrik4K/Kopfhoererpegel/releases/latest/download/Kopfhoererpegel.exe"><img src="docs/badges/download-windows-de.svg" height="64" alt="Download für Windows 10 / 11"></a> <a href="https://github.com/Hendrik4K/Kopfhoererpegel/releases/latest/download/Headphone-Level.streamDeckPlugin"><img src="docs/badges/download-streamdeck-de.svg" height="64" alt="Plugin für Stream Deck"></a></p>
+
 **⭐ Gefällt’s dir? Lass einen Stern da!**
 Lieber unterstützen? Die gleiche Stream-Deck-Version gibt es für 0,99 € im Elgato Marketplace.
 
 <details>
 <summary><b>🚀 Schnellstart</b></summary>
 
-1. `Kopfhoererpegel.exe` unter **Releases** herunterladen und an einen festen Ort legen (z. B. `Dokumente\Kopfhoererpegel`). Meldet Windows SmartScreen „Der Computer wurde durch Windows geschützt“: **Weitere Informationen → Trotzdem ausführen** (die exe ist nicht code-signiert).
-2. Starten. Sobald deine AirPods verbunden sind, erscheint das Ohr unten rechts in der Taskleiste (liegt es im ^-Überlauf, zieh es einfach in die Leiste).
-3. Maus drauf: Pegel. Linksklick: Karte bleibt offen. Rechtsklick: Einstellungen, dort „Mit Windows starten“ anhaken. Fertig.
+1. **`Kopfhoererpegel.exe` herunterladen**, über den blauen Knopf oben. Meldet Windows SmartScreen „Der Computer wurde durch Windows geschützt“: **Weitere Informationen → Trotzdem ausführen** (die exe ist nicht code-signiert).
+2. **Starten.** Das Setup prüft zuerst, ohne etwas zu ändern: Sind AirPods verbunden? Ist Stream Deck installiert?
+3. **„Schnell einrichten (empfohlen)“ klicken.** Die Liste über dem Knopf sagt, was passiert: App nach `%LOCALAPPDATA%\Programs\Kopfhoererpegel`, Eintrag im Startmenü, Symbol auf dem Desktop, Start mit Windows, Ohr immer sichtbar in der Taskleiste und, falls Stream Deck da ist, das Plugin. Keine Admin-Abfrage. Unter **„Anpassen“** schaltest du jeden Punkt einzeln.
+4. **Fertig.** Das Setup prüft selbst, ob die App läuft, und zeigt **„Läuft.“**. Maus aufs Ohr: Pegel. Linksklick: Karte bleibt offen. Rechtsklick: Einstellungen.
 
-**Stream Deck:** `Headphone-Level.streamDeckPlugin` doppelklicken, dann „Pegel“ oder „Verlauf“ aus der Kategorie „Kopfhörerpegel“ auf eine Taste ziehen.
+**Später:** Dieselbe Datei noch einmal starten, oder unter **Einstellungen → Apps** auf Kopfhörerpegel: **Ändern · Reparieren · Entfernen**. Neuere Version? Einfach die neue Datei starten, sie bietet „Aktualisieren“ an, deine Einstellungen bleiben.  
+**Ohne Installation:** Im Setup unten auf „Ohne Installation starten“.  
+**Ohne Fragen:** `Kopfhoererpegel.exe --quiet` richtet alles wie „Schnell einrichten“ ein, nur ohne Stream-Deck-Plugin.
+
+**Stream Deck:** Das Plugin gibt es auch einzeln über den grünen Knopf. Doppelklicken, dann „Pegel“ oder „Verlauf“ aus der Kategorie „Kopfhörerpegel“ auf eine Taste ziehen.
 
 **Du bist ein entspannter Typ oder ein entspanntes Girl?** Dann gib einfach diesen Prompt an deinen KI-Agenten (z. B. Claude Code oder Codex auf deinem PC). Er schaut nach, was schon da ist, lädt die richtige Datei, prüft sie und fragt dich bei allem, was er ändern will.
 
@@ -27,12 +35,11 @@ Lieber unterstützen? Die gleiche Stream-Deck-Version gibt es für 0,99 € im E
 Hilf mir, Kopfhörerpegel (github.com/Hendrik4K/Kopfhoererpegel) auf diesem Windows-PC einzurichten, damit ich den Pegel meiner AirPods live in der Taskleiste sehe.
 Prüfe zuerst nur und frag mich vor jeder Änderung:
 1. Windows 10/11? Sind AirPods per Bluetooth gekoppelt und gerade verbunden (Audio-Endpunkt mit „AirPods“ im Namen)? Wenn nicht, sag mir, wie ich sie verbinde.
-2. Lade `Kopfhoererpegel.exe` und `Kopfhoererpegel.exe.sha256` aus dem neuesten GitHub-Release und vergleiche die SHA256. Bei Abweichung abbrechen.
-3. Schlag mir einen festen Ordner vor (z. B. `%USERPROFILE%\Documents\Kopfhoererpegel`), leg die exe nach meinem OK dort ab und entferne den Download-Vermerk (Unblock-File).
-4. Starte die exe nach meinem OK über `explorer.exe` (nicht als Kindprozess deiner Shell).
-5. Frag mich, ob sie mit Windows starten soll. Wenn ja: Rechtsklick aufs Ohr-Symbol → „Mit Windows starten“ anhaken (oder du legst nach meinem OK den Run-Eintrag „Kopfhoererpegel“ unter HKCU an, Wert: `"<Pfad zur exe>" --autostart`).
-6. Frag mich, ob ich ein Elgato Stream Deck habe. Wenn ja: `Headphone-Level.streamDeckPlugin` samt .sha256 laden, Hash prüfen und erst nach meinem OK per Doppelklick installieren.
-7. Sag mir am Ende, wo das Ohr in der Taskleiste sitzt (eventuell im ^-Überlauf, dann in die Leiste ziehen) und wie ich per Rechtsklick → Kalibrierung ±1 dB an mein iPhone angleiche.
+2. Ist Kopfhörerpegel schon installiert (Eintrag „Kopfhoererpegel“ unter HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall)? Wenn ja, sag mir die Version.
+3. Lade `Kopfhoererpegel.exe` und `Kopfhoererpegel.exe.sha256` aus dem neuesten GitHub-Release in einen eigenen leeren Ordner und vergleiche die SHA256. Bei Abweichung abbrechen.
+4. Starte die exe nach meinem OK über `explorer.exe` (nicht als Kindprozess deiner Shell). Es öffnet sich das Setup. Sag mir, dass ich „Schnell einrichten (empfohlen)“ klicke, oder „Anpassen“, wenn ich etwas weglassen will. Ohne Fenster geht nach meinem OK auch `Kopfhoererpegel.exe --quiet` (dann ohne Stream-Deck-Plugin).
+5. Prüfe danach, ob `%LOCALAPPDATA%\Programs\Kopfhoererpegel\Kopfhoererpegel.exe` läuft und der Uninstall-Eintrag da ist.
+6. Sag mir am Ende, dass das Ohr unten rechts in der Taskleiste sitzt, und wie ich per Rechtsklick → Kalibrierung ±1 dB an mein iPhone angleiche.
 Ändere nichts an meinen Audio-Einstellungen und installiere keine weitere Software.
 ```
 
@@ -41,7 +48,9 @@ Prüfe zuerst nur und frag mich vor jeder Änderung:
 <details open>
 <summary><b>💡 Was es kann</b></summary>
 
-- **Live-Pegel in dB(A)**<br>Status mit Symbol (OK · Laut ab 80 dB · Sehr laut ab 90 dB), dB-Zahl und 18 Segmente von 20 bis 110 dB, die vordersten pulsieren mit dem Beat.
+<p align="center"><img src="docs/pegel-ablauf.gif" width="820" alt="Maus auf das Ohr-Symbol in der Taskleiste: die Karte zeigt den Pegel live, von OK über Laut bis Sehr laut"></p>
+
+- **Live-Pegel in dB(A)**<br>Status mit Symbol (OK · Laut ab 80 dB · Sehr laut ab 90 dB), dB-Zahl und 18 Segmente von 20 bis 110 dB, die vordersten pulsieren mit dem Beat. Maus auf den Status zeigt seinen Bereich, bei Pause zählt die Zahl auf 0 herunter.
 - **Milchglas-Karte wie auf dem iPhone**<br>Große runde Ecken, weich gezeichneter Hintergrund, blendet sanft ein und aus. Bleibt offen, solange die Maus auf Symbol oder Karte ist.
 - **Tray-Symbol, das mitspielt**<br>Ohr mit grünem Haken, gelbem Ausrufezeichen oder rotem Warndreieck, darunter drei Punkte im Takt. Ohne AirPods verschwindet es einfach.
 - **AirPods bleiben im Musikmodus**<br>Gemessen wird per Loopback, der Freisprech-Kanal wird nie geöffnet, also kein Umschalten auf Telefonqualität.
@@ -55,12 +64,12 @@ Prüfe zuerst nur und frag mich vor jeder Änderung:
 <details>
 <summary><b>⚙️ Einstellungen</b></summary>
 
-<p align="center"><img src="docs/einstellungen-ablauf.gif" width="820" alt="Rechtsklick auf das Ohr-Symbol: die Karte zeigt die Einstellungen, Kalibrierung klappt aus, +1 dB"></p>
+<p align="center"><img src="docs/einstellungen-ablauf.gif" width="820" alt="Rechtsklick auf das Ohr-Symbol: die Karte zeigt die Einstellungen, ein Klick auf Kalibrierung lässt die Blase mit Erklärung aufsteigen, +1 dB"></p>
 
 Rechtsklick aufs Ohr, und die Karte wird zu den Einstellungen:
 
 - **Mit Windows starten** zum Anhaken.
-- **Kalibrierung**: mit der Maus drüberfahren, dann klappen **−1 dB**, **+1 dB** und **↺** (Standard 106 dB) aus. Zum Abgleichen dasselbe Lied am iPhone und am PC bei gleicher Lautstärke vergleichen.
+- **Kalibrierung**: anklicken, dann steigt darüber eine Blase mit kurzer Erklärung auf, dazu **−1 dB**, **+1 dB** und **↺** (Standard 106 dB). Noch ein Klick klappt sie wieder zu. Zum Abgleichen dasselbe Lied am iPhone und am PC bei gleicher Lautstärke vergleichen.
 - **Beenden** (der große Knopf) und darunter **Neu starten**.
 
 Maus weg von Karte und Symbol, und die Karte blendet sich aus. Die Einstellungen liegen in `%LOCALAPPDATA%\Kopfhoererpegel\einstellungen.txt`.
@@ -120,8 +129,9 @@ Kein SDK nötig, der C#-Compiler von .NET Framework ist bei Windows dabei.
 - `--demo` zeigt Fantasiewerte, `--show` öffnet die Karte gleich gepinnt
 - `--render-tray <ordner>` speichert alle Symbolzustände als PNG
 - `--render-icon <datei.ico>` erzeugt das App-Icon (`Kopfhoererpegel.ico`, wird beim Bauen eingebettet)
-- `--render-shots <ordner> <hintergrundbild>` rendert die README-Bilder und GIF-Einzelbilder (aufgeräumter Desktop,
-  nachgebaute Taskleiste, Mauszeiger); `python tools/gifs.py <ordner> docs` macht daraus `docs/*.gif` und `docs/*.png`
+- `--render-shots <ordner> <hintergrundbild> [plattenbild]` rendert die README-Bilder und GIF-Einzelbilder (aufgeräumter Desktop,
+  nachgebaute Taskleiste, Mauszeiger, Musikplayer; das optionale Bild wird das Plattenlabel); `python tools/gifs.py <ordner> docs`
+  macht daraus `docs/musik-ablauf.webp`, `docs/*.gif` und `docs/*.png`
 
 
 ### Alle Details der Windows-App
