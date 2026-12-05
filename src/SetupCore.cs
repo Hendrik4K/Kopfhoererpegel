@@ -584,7 +584,7 @@ namespace Kopfhoererpegel
         static readonly Dictionary<string, string[]> Texts = new Dictionary<string, string[]>
         {
             { "name", new[] { "Kopfhörerpegel", "Headphone Level" } },
-            { "tagline", new[] { "Zeigt live, wie laut deine AirPods sind – wie am iPhone.", "Shows live how loud your AirPods are, like on iPhone." } },
+            { "tagline", new[] { "Zeigt live, wie laut deine AirPods sind.", "Shows live how loud your AirPods are." } },
             { "check_title", new[] { "Einrichten", "Set up" } },
             { "airpods_ok", new[] { "AirPods verbunden: {0}", "AirPods connected: {0}" } },
             { "airpods_off", new[] { "Gerade keine AirPods verbunden. Geht trotzdem: Das Ohr erscheint in der Taskleiste, sobald sie da sind.", "No AirPods connected right now. That's fine: the ear shows up in the taskbar as soon as they are." } },
@@ -634,6 +634,8 @@ namespace Kopfhoererpegel
             { "step_tidy", new[] { "Aufräumen", "Tidying up" } },
             { "working", new[] { "Einen Moment …", "One moment …" } },
             { "up", new[] { "Läuft.", "Up and running." } },
+            { "up_ver", new[] { "Version {0} läuft.", "Version {0} is up and running." } },
+            { "open_folder", new[] { "Ordner öffnen", "Open folder" } },
             { "done_airpods", new[] { "Fahr mit der Maus über das Ohr in der Taskleiste, dann siehst du den Pegel.", "Hover over the ear in the taskbar to see the level." } },
             { "done_noairpods", new[] { "Das Ohr erscheint in der Taskleiste, sobald deine AirPods verbunden sind.", "The ear shows up in the taskbar as soon as your AirPods are connected." } },
             { "done_card", new[] { "Gerade siehst du kurz die Karte „Kopfhörerpegel läuft“.", "Right now you briefly see the card “Kopfhörerpegel läuft” (running)." } },

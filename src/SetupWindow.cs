@@ -30,9 +30,9 @@ namespace Kopfhoererpegel
         string mode;                 // null = fresh start, "setup" = maintenance, "remove"
         SetupCheck check;
         SetupOptions opts = new SetupOptions();
-        readonly Border host = new Border { ClipToBounds = true };
+        readonly Border host = new Border();
         readonly StackPanel flags = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top };
-        readonly TextBlock nameText = new TextBlock(), taglineText = new TextBlock(), footer = new TextBlock();
+        readonly TextBlock nameText = new TextBlock(), versionText = new TextBlock();
         Action redraw;               // rebuilds the current page (language switch)
         bool busy;
         string lastError;
@@ -49,19 +49,17 @@ namespace Kopfhoererpegel
             Background = Brushes.Transparent;
             ResizeMode = ResizeMode.NoResize;
             SizeToContent = SizeToContent.Height;
-            Width = ContentWidth + 2 * 30 + 2 * 18;
+            Width = ContentWidth + 2 * 30 + 2 * 18 + 2; // + the 1 px card border on each side
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             FontFamily = Font;
             UseLayoutRounding = true;
             TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
             try { Icon = Shots.ToSource(Shots.AppIcon(64)); } catch { }
 
-            var root = new StackPanel { Margin = new Thickness(30, 22, 30, 22) };
+            var root = new StackPanel { Margin = new Thickness(30, 22, 30, 24) };
             root.Children.Add(Header());
             host.Margin = new Thickness(0, 18, 0, 0);
             root.Children.Add(host);
-            footer.FontSize = 12; footer.Foreground = Brush(Muted); footer.Margin = new Thickness(0, 18, 0, 0); footer.Opacity = 0.7;
-            root.Children.Add(footer);
 
             var card = new Border
             {
@@ -93,27 +91,16 @@ namespace Kopfhoererpegel
             g.Children.Add(icon);
             var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             nameText.FontSize = 22; nameText.FontWeight = FontWeights.SemiBold; nameText.Foreground = Brushes.White;
-            taglineText.FontSize = 13.5; taglineText.Foreground = Brush(Muted); taglineText.TextWrapping = TextWrapping.Wrap; taglineText.Margin = new Thickness(0, 2, 0, 0);
+            versionText.FontSize = 13.5; versionText.Foreground = Brush(Muted); versionText.Margin = new Thickness(0, 2, 0, 0);
             texts.Children.Add(nameText);
-            texts.Children.Add(taglineText);
+            texts.Children.Add(versionText);
             Grid.SetColumn(texts, 1);
             g.Children.Add(texts);
 
-            var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(12, 2, -6, 0) };
-            right.Children.Add(flags);
-            var x = new TextBlock
-            {
-                Text = "", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 12,
-                Foreground = Brush(Muted), Padding = new Thickness(10, 6, 6, 6), Margin = new Thickness(6, -4, 0, 0),
-                Cursor = Cursors.Hand, Background = Brushes.Transparent
-            };
-            x.MouseEnter += delegate { x.Foreground = Brushes.White; };
-            x.MouseLeave += delegate { x.Foreground = Brush(Muted); };
-            x.MouseLeftButtonDown += (s, e) => e.Handled = true;
-            x.MouseLeftButtonUp += delegate { if (!busy) Close(); };
-            right.Children.Add(x);
-            Grid.SetColumn(right, 2);
-            g.Children.Add(right);
+            // Flags and the close button, all the same height.
+            flags.Margin = new Thickness(12, 2, 0, 0);
+            Grid.SetColumn(flags, 2);
+            g.Children.Add(flags);
             RefreshChrome();
             return g;
         }
@@ -122,11 +109,39 @@ namespace Kopfhoererpegel
         {
             Title = L.T("name");
             nameText.Text = L.T("name");
-            taglineText.Text = L.T("tagline");
-            footer.Text = L.F("version", SetupPaths.Format(SetupPaths.Version)) + "   ·   github.com/" + SetupPaths.Repo;
+            versionText.Text = L.F("version", SetupPaths.Format(SetupPaths.Version));
             flags.Children.Clear();
             flags.Children.Add(FlagButton(false));
             flags.Children.Add(FlagButton(true));
+            flags.Children.Add(CloseButton());
+        }
+
+        // A circle as high as the flags with a red cross; on hover it turns red with a white cross.
+        UIElement CloseButton()
+        {
+            var fill = new SolidColorBrush(Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF));
+            var stroke = new SolidColorBrush(Red);
+            var g = new Grid { Width = 18, Height = 18, Margin = new Thickness(2, 0, 0, 0), Cursor = Cursors.Hand, ToolTip = L.T("close"), VerticalAlignment = VerticalAlignment.Top };
+            g.Children.Add(new Ellipse { Fill = fill });
+            g.Children.Add(new Path
+            {
+                Data = Geometry.Parse("M6.2,6.2 L11.8,11.8 M11.8,6.2 L6.2,11.8"), Stroke = stroke, StrokeThickness = 1.9,
+                StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round
+            });
+            var d = TimeSpan.FromMilliseconds(150);
+            g.MouseEnter += delegate
+            {
+                fill.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(Red, d));
+                stroke.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(Colors.White, d));
+            };
+            g.MouseLeave += delegate
+            {
+                fill.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF), d));
+                stroke.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(Red, d));
+            };
+            g.MouseLeftButtonDown += (s, e) => e.Handled = true;
+            g.MouseLeftButtonUp += delegate { if (!busy) Close(); };
+            return g;
         }
 
         UIElement FlagButton(bool en)
@@ -178,22 +193,85 @@ namespace Kopfhoererpegel
             return r;
         }
 
-        // Swaps the page with a short fade and a height animation (no jumps).
+        // Swaps the page with a short fade. The window keeps one size (FixHeight), so nothing grows or shrinks.
         void ShowPage(UIElement page, Action again)
         {
+            if (measuring)
+            {
+                page.Measure(new Size(ContentWidth, double.PositiveInfinity));
+                tallest = Math.Max(tallest, page.DesiredSize.Height);
+                return;
+            }
             redraw = again;
-            double from = host.ActualHeight;
-            host.BeginAnimation(HeightProperty, null);
-            host.Height = double.NaN;
             host.Child = page;
-            if (!IsLoaded || from <= 0) return;
-            page.Measure(new Size(ContentWidth, double.PositiveInfinity));
-            double to = page.DesiredSize.Height;
-            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-            var h = new DoubleAnimation(from, to, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease };
-            h.Completed += delegate { host.BeginAnimation(HeightProperty, null); host.Height = double.NaN; };
-            host.BeginAnimation(HeightProperty, h);
-            page.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(200)));
+            if (IsLoaded) page.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(200)));
+        }
+
+        bool measuring;
+        double tallest;
+
+        // Builds every page in both languages with the longest texts it can have and fixes the page area to the tallest.
+        void FixHeight()
+        {
+            bool en = L.En, keepData = rmData, keepPlugin = rmPlugin;
+            var keepCheck = check; var keepOpts = opts; var keepError = lastError;
+            measuring = true;
+            tallest = 0;
+            try
+            {
+                foreach (var lang in new[] { false, true })
+                {
+                    L.En = lang;
+                    var variants = new[]
+                    {
+                        new SetupCheck { StreamDeck = true, PluginInstalled = "1.0.0.0", PluginBundled = "99.0.0.0", RunningFrom = "x" },
+                        new SetupCheck { AirPods = "AirPods Pro 3", StreamDeck = true, PluginInstalled = "1.0.0.0", PluginBundled = "99.0.0.0",
+                                         Installed = true, InstalledVersion = new Version(1, 0, 0, 0), OldAutostart = "x" },
+                    };
+                    foreach (var c in variants)
+                    {
+                        check = c;
+                        opts = new SetupOptions { StartMenu = true, Desktop = true, Autostart = true, Tray = true, Plugin = true };
+                        InstallPage(false);
+                        InstallPage(true);
+                        MaintainPage();
+                        ChangePage();
+                        RemovePage();
+                        DonePage(true);
+                        var steps = new[] { "step_stop", "step_copy", "step_start", "step_desktop", "step_auto", "step_tray", "step_sd", "step_apps", "step_run", "step_check" };
+                        ShowPage(StepsPage(L.F("update_to", "99.12.31.2"), steps.Select(k => L.T(k))), null);
+                    }
+                    lastError = L.F("failed_sub", L.T("step_check"), L.T("not_running"));
+                    FailedPage();
+                }
+            }
+            finally
+            {
+                measuring = false;
+                L.En = en; check = keepCheck; opts = keepOpts; lastError = keepError; rmData = keepData; rmPlugin = keepPlugin;
+            }
+            host.Height = Math.Ceiling(tallest);
+        }
+
+        // A page: content at the top, the buttons at the bottom edge.
+        static FrameworkElement Page(UIElement content, UIElement bottom)
+        {
+            var g = new Grid { Width = ContentWidth };
+            g.RowDefinitions.Add(new RowDefinition());
+            g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            g.Children.Add(content);
+            if (bottom != null) { Grid.SetRow(bottom, 1); g.Children.Add(bottom); }
+            return g;
+        }
+
+        // Bottom row: the way back (or the quieter choice) on the left, the way forward on the right.
+        static UIElement Bar(FrameworkElement left, FrameworkElement right)
+        {
+            // One cell, no columns: an Auto column rounds its width down and cuts the round end off the button.
+            var g = new Grid { Margin = new Thickness(0, 20, 0, 0) };
+            if (left != null) { left.HorizontalAlignment = HorizontalAlignment.Left; left.VerticalAlignment = VerticalAlignment.Top; g.Children.Add(left); }
+            if (right != null) { right.HorizontalAlignment = HorizontalAlignment.Right; right.VerticalAlignment = VerticalAlignment.Top; g.Children.Add(right); }
+            return g;
         }
 
         // --render-setup <dir>: every page as PNG with a made-up check (for the README and for checking the look).
@@ -206,6 +284,7 @@ namespace Kopfhoererpegel
                 string lang = en ? "en" : "de";
                 var w = new SetupWindow(null);
                 w.RefreshChrome();
+                w.FixHeight();
                 w.check = new SetupCheck { AirPods = "AirPods Pro 3", StreamDeck = true, PluginBundled = "26.11.26.0", InstalledVersion = new Version(26, 11, 26, 0) };
                 w.opts.Plugin = true;
                 var pages = new List<KeyValuePair<string, Action>>
@@ -257,6 +336,7 @@ namespace Kopfhoererpegel
 
         void Start()
         {
+            FixHeight();
             ShowPage(Working(L.T("working")), null);
             var t = new Thread(() =>
             {
@@ -301,12 +381,22 @@ namespace Kopfhoererpegel
             area.Child = customize ? Toggles(false) : HappenList();
             p.Children.Add(area);
 
-            var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 20, 0, 0) };
-            buttons.Children.Add(Button(L.T(customize ? "install" : "quick"), "primary", () => RunInstall("install")));
-            buttons.Children.Add(Button(L.T(customize ? "back" : "custom"), "plain", () => InstallPage(!customize)));
-            p.Children.Add(buttons);
-            p.Children.Add(Link(L.T("portable"), RunPortable, new Thickness(2, 16, 0, 0)));
-            ShowPage(p, () => InstallPage(customize));
+            // Forward on the right, "Anpassen"/"Zurück" on the left; "Ohne Installation starten" only on the first page.
+            // The link sits above "Anpassen", so the button row stays at the bottom edge like on every other page.
+            var bar = Bar(Button(L.T(customize ? "back" : "custom"), "plain", () => InstallPage(!customize)),
+                          Button(L.T(customize ? "install" : "quick"), "primary", () => RunInstall("install")));
+            UIElement bottom = bar;
+            if (!customize)
+            {
+                var stack = new StackPanel { Margin = new Thickness(0, 20, 0, 0) };
+                var link = Link(L.T("portable"), RunPortable, new Thickness(4, 0, 0, 12));
+                link.HorizontalAlignment = HorizontalAlignment.Left;
+                stack.Children.Add(link);
+                ((FrameworkElement)bar).Margin = new Thickness(0);
+                stack.Children.Add(bar);
+                bottom = stack;
+            }
+            ShowPage(Page(p, bottom), () => InstallPage(customize));
         }
 
         IEnumerable<UIElement> CheckRows()
@@ -369,28 +459,54 @@ namespace Kopfhoererpegel
         void MaintainPage()
         {
             var p = new StackPanel { Width = ContentWidth };
-            p.Children.Add(Heading(L.T("installed_title")));
-            p.Children.Add(Sub(L.F("installed_ver", SetupPaths.Format(check.InstalledVersion), SetupPaths.InstallDirShort)));
+            // Title and place, with a square folder button as high as both lines together.
+            var top = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+            top.ColumnDefinitions.Add(new ColumnDefinition());
+            top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var texts = new StackPanel();
+            var title = Heading(L.T("installed_title"));
+            title.Margin = new Thickness(0, 0, 0, 3);
+            texts.Children.Add(title);
+            var place = Sub(L.F("installed_ver", SetupPaths.Format(check.InstalledVersion), SetupPaths.InstallDirShort));
+            place.Margin = new Thickness(0);
+            texts.Children.Add(place);
+            top.Children.Add(texts);
+            var folder = IconButton("\ue8b7", 20, L.T("open_folder"), OpenInstallFolder);
+            folder.Margin = new Thickness(14, 0, 0, 0);
+            folder.VerticalAlignment = VerticalAlignment.Stretch;
+            texts.Measure(new Size(ContentWidth - 80, double.PositiveInfinity));
+            folder.Width = Math.Round(texts.DesiredSize.Height);
+            Grid.SetColumn(folder, 1);
+            top.Children.Add(folder);
+            p.Children.Add(top);
             bool newer = !SetupPaths.IsInstalledCopy && check.InstalledVersion != null && SetupPaths.Version > check.InstalledVersion;
             bool older = !SetupPaths.IsInstalledCopy && check.InstalledVersion != null && SetupPaths.Version < check.InstalledVersion;
             if (newer) p.Children.Add(CheckRow("ok", L.F("update_hint", SetupPaths.Format(SetupPaths.Version))));
             if (older) p.Children.Add(CheckRow("hint", L.F("older_hint", SetupPaths.Format(SetupPaths.Version))));
             foreach (var row in CheckRows()) p.Children.Add(row);
 
-            if (newer)
-            {
-                var up = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 20, 0, 0) };
-                up.Children.Add(Button(L.F("update_to", SetupPaths.Format(SetupPaths.Version)), "primary", () => { opts = CurrentOptions(); RunInstall("update"); }));
-                p.Children.Add(up);
-            }
-            var row2 = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, newer ? 10 : 20, 0, 0) };
-            row2.Children.Add(Button(L.T("change"), newer ? "plain" : "primary", () => { opts = CurrentOptions(); ChangePage(); }));
+            // Entfernen · Ändern · Reparieren in one row, a newer version as a full-width bar underneath.
+            var bottom = new StackPanel { Margin = new Thickness(0, 20, 0, 0) };
+            var actions = new Grid();
+            for (int i = 0; i < 3; i++) actions.ColumnDefinitions.Add(new ColumnDefinition());
+            var remove = Button(L.T("remove"), "danger-soft", RemovePage);
+            remove.Margin = new Thickness(0, 0, 5, 0);
+            var change = Button(L.T("change"), newer ? "plain" : "primary", () => { opts = CurrentOptions(); ChangePage(); });
+            change.Margin = new Thickness(5, 0, 5, 0);
+            Grid.SetColumn(change, 1);
             var repair = Button(L.T("repair"), "plain", () => { opts = CurrentOptions(); RunInstall("repair"); });
             repair.ToolTip = L.T("repair_sub");
-            row2.Children.Add(repair);
-            row2.Children.Add(Button(L.T("remove"), "danger-soft", RemovePage));
-            p.Children.Add(row2);
-            ShowPage(p, MaintainPage);
+            repair.Margin = new Thickness(5, 0, 0, 0);
+            Grid.SetColumn(repair, 2);
+            actions.Children.Add(remove); actions.Children.Add(change); actions.Children.Add(repair);
+            bottom.Children.Add(actions);
+            if (newer)
+            {
+                var up = Button(L.F("update_to", SetupPaths.Format(SetupPaths.Version)), "primary", () => { opts = CurrentOptions(); RunInstall("update"); });
+                up.Margin = new Thickness(0, 10, 0, 0);
+                bottom.Children.Add(up);
+            }
+            ShowPage(Page(p, bottom), MaintainPage);
         }
 
         // What is set up right now; a deleted icon stays off (Ändern/Reparieren never bring it back unasked).
@@ -411,11 +527,7 @@ namespace Kopfhoererpegel
             var p = new StackPanel { Width = ContentWidth };
             p.Children.Add(Heading(L.T("change_title")));
             p.Children.Add(Toggles(true));
-            var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 20, 0, 0) };
-            buttons.Children.Add(Button(L.T("apply"), "primary", () => RunInstall("change")));
-            buttons.Children.Add(Button(L.T("back"), "plain", MaintainPage));
-            p.Children.Add(buttons);
-            ShowPage(p, ChangePage);
+            ShowPage(Page(p, Bar(Button(L.T("back"), "plain", MaintainPage), Button(L.T("apply"), "primary", () => RunInstall("change")))), ChangePage);
         }
 
         // ---- page: remove ----
@@ -424,7 +536,7 @@ namespace Kopfhoererpegel
 
         void RemovePage()
         {
-            bool pluginThere = Directory.Exists(SetupPaths.PluginDir);
+            bool pluginThere = measuring || Directory.Exists(SetupPaths.PluginDir);
             rmPlugin = pluginThere && Journal.Has("plugin");
             Action draw = null;
             draw = () =>
@@ -442,11 +554,8 @@ namespace Kopfhoererpegel
                     list.Children.Add(ToggleRow(L.T("rm_sd"), L.T("rm_sd_sub"), rmPlugin, true, v => rmPlugin = v));
                 }
                 p.Children.Add(box);
-                var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 20, 0, 0) };
-                buttons.Children.Add(Button(L.T("remove"), "danger", RunRemove));
-                buttons.Children.Add(Button(L.T("cancel"), "plain", () => { if (check.Installed && mode != "remove") MaintainPage(); else Close(); }));
-                p.Children.Add(buttons);
-                ShowPage(p, draw);
+                var cancel = Button(L.T("cancel"), "plain", () => { if (check.Installed && mode != "remove") MaintainPage(); else Close(); });
+                ShowPage(Page(p, Bar(cancel, Button(L.T("remove"), "danger", RunRemove))), draw);
             };
             draw();
         }
@@ -525,10 +634,8 @@ namespace Kopfhoererpegel
         void RunSteps(string title, List<Step> steps, Action<bool> done)
         {
             busy = true;
-            var p = new StackPanel { Width = ContentWidth };
-            p.Children.Add(Heading(title));
-            var list = new StackPanel { Margin = new Thickness(0, 6, 0, 0) };
-            p.Children.Add(list);
+            var p = StepsPage(title, new string[0]);
+            var list = (StackPanel)p.Children[1];
             ShowPage(p, null);
             var t = new Thread(() =>
             {
@@ -582,6 +689,17 @@ namespace Kopfhoererpegel
             t.Start();
         }
 
+        // Heading plus the list the steps appear in (labels: rows shown right away, for measuring).
+        static StackPanel StepsPage(string title, IEnumerable<string> labels)
+        {
+            var p = new StackPanel { Width = ContentWidth };
+            p.Children.Add(Heading(title));
+            var list = new StackPanel { Margin = new Thickness(0, 6, 0, 0) };
+            foreach (var label in labels) { Grid slot; TextBlock note; list.Children.Add(ProgressRow(label, out slot, out note)); }
+            p.Children.Add(list);
+            return p;
+        }
+
         // ---- page: done / failed ----
 
         void DonePage(bool plugin)
@@ -591,17 +709,19 @@ namespace Kopfhoererpegel
             {
                 var p = new StackPanel { Width = ContentWidth };
                 p.Children.Add(BigMark(true));
-                p.Children.Add(Heading(L.T("up"), HorizontalAlignment.Center));
+                p.Children.Add(Heading(L.F("up_ver", SetupPaths.Format(SetupPaths.Version)), HorizontalAlignment.Center));
                 p.Children.Add(Sub(L.T("done_card"), true));
                 p.Children.Add(Sub(L.T(check.AirPods != null ? "done_airpods" : "done_noairpods"), true));
                 if (plugin) p.Children.Add(Sub(L.T("done_sd"), true));
                 p.Children.Add(Sub(L.T("done_settings"), true));
-                var b = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 22, 0, 0) };
-                b.Children.Add(Button(L.T("open_app"), "primary", SetupOps.ShowCard));
-                b.Children.Add(Button(L.T("report"), "plain", Report));
-                p.Children.Add(b);
-                p.Children.Add(Link(L.T("close"), Close, new Thickness(0, 14, 0, 0), true));
-                ShowPage(p, draw);
+                // "App öffnen" on the right; left of it the round warning button, whose label slides out to the left on hover.
+                // Closing is the X at the top.
+                var b = new StackPanel { Orientation = Orientation.Horizontal };
+                b.Children.Add(ReportButton());
+                var open = Button(L.T("open_app"), "primary", SetupOps.ShowCard);
+                open.Margin = new Thickness(10, 0, 0, 0);
+                b.Children.Add(open);
+                ShowPage(Page(p, Bar(null, b)), draw);
             };
             draw();
         }
@@ -616,7 +736,9 @@ namespace Kopfhoererpegel
                 p.Children.Add(Heading(L.T("failed"), HorizontalAlignment.Center));
                 if (lastError != null) p.Children.Add(Sub(lastError, true));
                 var b = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 22, 0, 0) };
-                b.Children.Add(Button(L.T("report"), "primary", Report));
+                var report = Button(L.T("report"), "primary", Report);
+                report.Margin = new Thickness(0, 0, 10, 0);
+                b.Children.Add(report);
                 b.Children.Add(Button(L.T("close"), "plain", Close));
                 p.Children.Add(b);
                 ShowPage(p, draw);
@@ -774,7 +896,7 @@ namespace Kopfhoererpegel
             var b = new Border
             {
                 Background = brush, CornerRadius = new CornerRadius(23), Height = 46, Padding = new Thickness(22, 0, 22, 0),
-                Margin = new Thickness(0, 0, 10, 0), Cursor = Cursors.Hand,
+                Cursor = Cursors.Hand,
                 Child = new TextBlock { Text = text, FontSize = 15, FontWeight = FontWeights.SemiBold, Foreground = Brush(fg), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center }
             };
             b.MouseEnter += delegate { brush.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(hover, TimeSpan.FromMilliseconds(150))); };
@@ -782,6 +904,77 @@ namespace Kopfhoererpegel
             b.MouseLeftButtonDown += (s, e) => e.Handled = true;
             b.MouseLeftButtonUp += (s, e) => { e.Handled = true; click(); };
             return b;
+        }
+
+        // Round button with a warning triangle; on hover a bar with "Problem melden" slides out to the left.
+        FrameworkElement ReportButton()
+        {
+            Color rest = Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF), lit = Color.FromArgb(0x3A, 0xFF, 0xFF, 0xFF);
+            var brush = new SolidColorBrush(rest);
+            var label = new TextBlock
+            {
+                Text = L.T("report"), FontSize = 15, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White,
+                VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(20, 0, 0, 0)
+            };
+            label.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            double full = Math.Ceiling(label.DesiredSize.Width);
+            label.Width = full - 20;
+            var slide = new Border { Width = 0, ClipToBounds = true, Child = label };
+            var icon = new Canvas { Width = 46, Height = 46 };
+            var white = Brush(Color.FromRgb(0xF2, 0xF2, 0xF2));
+            icon.Children.Add(new Path
+            {
+                Data = Geometry.Parse("M23,13.2 L33.6,31.8 L12.4,31.8 Z"), Stroke = white, StrokeThickness = 2,
+                StrokeLineJoin = PenLineJoin.Round
+            });
+            icon.Children.Add(new Path { Data = Geometry.Parse("M23,19.6 L23,25.2"), Stroke = white, StrokeThickness = 2.2, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round });
+            var dot = new Ellipse { Width = 2.8, Height = 2.8, Fill = white };
+            Canvas.SetLeft(dot, 21.6); Canvas.SetTop(dot, 27.4);
+            icon.Children.Add(dot);
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            row.Children.Add(slide);
+            row.Children.Add(icon);
+            var b = new Border { Background = brush, CornerRadius = new CornerRadius(23), Height = 46, Child = row, Cursor = Cursors.Hand, HorizontalAlignment = HorizontalAlignment.Right };
+            var d = TimeSpan.FromMilliseconds(240);
+            b.MouseEnter += delegate
+            {
+                slide.BeginAnimation(WidthProperty, new DoubleAnimation(full, d) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+                brush.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(lit, TimeSpan.FromMilliseconds(150)));
+            };
+            b.MouseLeave += delegate
+            {
+                slide.BeginAnimation(WidthProperty, new DoubleAnimation(0, d) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+                brush.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(rest, TimeSpan.FromMilliseconds(150)));
+            };
+            b.MouseLeftButtonDown += (s, e) => e.Handled = true;
+            b.MouseLeftButtonUp += (s, e) => { e.Handled = true; Report(); };
+            return b;
+        }
+
+        // Square button with a single icon (Segoe Fluent Icons).
+        static FrameworkElement IconButton(string glyph, double size, string tip, Action click)
+        {
+            Color rest = Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF), lit = Color.FromArgb(0x3A, 0xFF, 0xFF, 0xFF);
+            var brush = new SolidColorBrush(rest);
+            var b = new Border
+            {
+                Background = brush, CornerRadius = new CornerRadius(12), Cursor = Cursors.Hand, ToolTip = tip,
+                Child = new TextBlock
+                {
+                    Text = glyph, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = size, Foreground = Brushes.White,
+                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+                }
+            };
+            b.MouseEnter += delegate { brush.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(lit, TimeSpan.FromMilliseconds(150))); };
+            b.MouseLeave += delegate { brush.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(rest, TimeSpan.FromMilliseconds(150))); };
+            b.MouseLeftButtonDown += (s, e) => e.Handled = true;
+            b.MouseLeftButtonUp += (s, e) => { e.Handled = true; click(); };
+            return b;
+        }
+
+        static void OpenInstallFolder()
+        {
+            try { Process.Start(new ProcessStartInfo("explorer.exe", "\"" + SetupPaths.InstallDir + "\"") { UseShellExecute = true }); } catch { }
         }
 
         static FrameworkElement Link(string text, Action click, Thickness margin, bool center = false)

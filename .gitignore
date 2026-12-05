@@ -12,3 +12,5 @@ venv/
 *.streamDeckPlugin
 # README pictures (tools/gifs.py)
 !docs/*.png
+# Release staging folder
+release/
