@@ -74,7 +74,7 @@ Rechtsklick aufs Ohr, und die Karte wird zu den Einstellungen:
 
 Maus weg von Karte und Symbol, und die Karte blendet sich aus. Die Einstellungen liegen in `%LOCALAPPDATA%\Kopfhoererpegel\einstellungen.txt`.
 
-**Raumpegel übers Mikrofon** (neu, freiwillig): Im Setup unter „Anpassen“ bzw. „Ändern“ lässt sich ein Mikrofon wählen. Sind keine AirPods verbunden, misst die App dann über das Mikrofon, wie laut es im Raum ist, etwa bei Musik über Lautsprecher. Die Karte heißt dann „Raumpegel“. Unter **Kalibrierung** steigt statt −1/+1 ein Regler auf: Handy mit einer Dezibel-Mess-App ans Mikrofon halten und schieben, bis der Live-Wert passt. Nach rechts wird der Wert größer, nach links kleiner. Solange gemessen wird, zeigt Windows das Mikrofon-Symbol. Standardmäßig ist die Funktion aus.
+**Raumpegel übers Mikrofon** (neu, freiwillig): Im Setup unter „Anpassen“ bzw. „Ändern“ lässt sich ein Mikrofon wählen. Sind keine AirPods verbunden, misst die App dann über das Mikrofon, wie laut es im Raum ist, etwa bei Musik über Lautsprecher. Die Karte heißt dann „Raumpegel“. Unter **Kalibrierung** steigt statt −1/+1 ein Regler auf: Handy mit einer Dezibel-Mess-App ans Mikrofon halten und schieben, bis der Live-Wert passt. Nach rechts wird der Wert größer, nach links kleiner. Solange die Kalibrierung offen ist, steht an der Stelle von „Beenden“ die Mikrofonwahl; ein Klick zeigt die Mikrofone als Liste in der Blase. Solange gemessen wird, zeigt Windows das Mikrofon-Symbol. Standardmäßig ist die Funktion aus.
 
 </details>
 

@@ -83,6 +83,9 @@ namespace Kopfhoererpegel
                 // Room level: the slider in the bubble changes the microphone calibration live, saved when let go.
                 popup.SetCalibrationLive = v => meter.RoomCalibration = v;
                 popup.CommitCalibration = SaveSettings;
+                popup.ListMicrophones = Meter.Microphones;
+                popup.GetRoomDevice = () => meter.RoomDevice;
+                popup.SetRoomDevice = name => { meter.RoomDevice = name; SaveSettings(); };
 
                 // No tooltip text: the card is the tooltip.
                 tray = new Forms.NotifyIcon { Text = "", Visible = demo };

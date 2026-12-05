@@ -76,7 +76,7 @@ Right-click the ear and the card turns into the settings:
 
 Move the mouse away from the card and the icon and the card fades out. Settings are stored in `%LOCALAPPDATA%\Kopfhoererpegel\einstellungen.txt`.
 
-**Room level via microphone** (new, optional): in setup under “Customize” or “Change” you can pick a microphone. When no AirPods are connected, the app then uses it to measure how loud the room is, for example with music on speakers. The card is then called “Raumpegel” (room level). Under **Kalibrierung** a slider rises instead of −1/+1: hold your phone with a decibel meter app next to the microphone and slide until the live value matches. Right makes the value higher, left lower. While it measures, Windows shows the microphone icon. It is off by default.
+**Room level via microphone** (new, optional): in setup under “Customize” or “Change” you can pick a microphone. When no AirPods are connected, the app then uses it to measure how loud the room is, for example with music on speakers. The card is then called “Raumpegel” (room level). Under **Kalibrierung** a slider rises instead of −1/+1: hold your phone with a decibel meter app next to the microphone and slide until the live value matches. Right makes the value higher, left lower. While the calibration is open, the microphone picker sits where “Beenden” (quit) is; a click lists the microphones inside the bubble. While it measures, Windows shows the microphone icon. It is off by default.
 
 </details>
 

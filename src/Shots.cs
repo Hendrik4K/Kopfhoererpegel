@@ -86,6 +86,8 @@ namespace Kopfhoererpegel
             var popup = new Popup { Left = -30000, Top = -30000, ShowActivated = false };
             popup.AutostartOn = () => true;
             popup.GetCalibration = () => 100;
+            popup.GetRoomDevice = () => "USB-Mikrofon";
+            popup.ListMicrophones = () => new System.Collections.Generic.List<string> { "Mikrofon (USB-Mikrofon)", "Mikrofon (Realtek Audio)", "Headset-Mikrofon (Kamera)", "Line In (Realtek Audio)" };
             popup.Show();
             popup.SetRoom(true);
             popup.Render(new Reading { Connected = true, Room = true, Level = 72 });
@@ -93,6 +95,15 @@ namespace Kopfhoererpegel
             popup.Unfold(true, true);
             popup.Render(new Reading { Connected = true, Room = true, Level = 72 });
             popup.UpdateLayout();
+            SaveRoom(popup, file);
+            popup.OpenMicList(true);
+            popup.UpdateLayout();
+            SaveRoom(popup, file.Replace(".png", "-liste.png"));
+            popup.Close();
+        }
+
+        static void SaveRoom(Popup popup, string file)
+        {
             var root = (FrameworkElement)popup.Content;
             var rtb = new RenderTargetBitmap((int)Math.Ceiling(root.ActualWidth * S), (int)Math.Ceiling(root.ActualHeight * S), 96 * S, 96 * S, PixelFormats.Pbgra32);
             var dv = new DrawingVisual();
@@ -103,7 +114,6 @@ namespace Kopfhoererpegel
             }
             rtb.Render(dv);
             Save(rtb, file);
-            popup.Close();
         }
 
         public static void Render(string dir, string wallpaperFile, string recordFile)

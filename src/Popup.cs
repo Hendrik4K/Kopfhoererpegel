@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -544,6 +546,9 @@ namespace Kopfhoererpegel
         public Func<double> ResetCalibration;
         public Action<double> SetCalibrationLive;   // room slider: while dragging
         public Action CommitCalibration;            // room slider: let go (saves)
+        public Func<List<string>> ListMicrophones;  // room: active microphones for the picker
+        public Func<string> GetRoomDevice;
+        public Action<string> SetRoomDevice;
         public const double DefaultCalibration = 106;
         public bool SettingsShown { get; private set; }
 
@@ -637,7 +642,12 @@ namespace Kopfhoererpegel
             inner.Children.Add(explain);
             inner.Children.Add(calibOptions);
             inner.Children.Add(BuildRoomSlider());
-            bubble.Child = inner;
+            // Room: the microphone list takes the place of the bubble's content (same size), see OpenMicList.
+            bubbleMain = inner;
+            var stage = new Grid();
+            stage.Children.Add(inner);
+            stage.Children.Add(BuildMicScroll());
+            bubble.Child = stage;
             bubble.Background = Brush(Color.FromArgb(0x1E, 0xFF, 0xFF, 0xFF));
             bubble.BorderBrush = Brush(Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF));
             bubble.BorderThickness = new Thickness(1);
@@ -670,9 +680,11 @@ namespace Kopfhoererpegel
             restart.MouseLeave += delegate { HoverRestart(false); };
             restart.MouseLeftButtonUp += delegate { if (Restart != null) Restart(); };
             HoverRestart(false);
-            var right = new StackPanel { Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Bottom };
-            right.Children.Add(quit);
-            right.Children.Add(restart);
+            quitPart.Children.Add(quit);
+            quitPart.Children.Add(restart);
+            var right = new Grid { Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Bottom };
+            right.Children.Add(quitPart);
+            right.Children.Add(BuildMicPicker());
 
             v.Children.Add(optionsWrap);
             var grid = new Grid();
@@ -767,6 +779,7 @@ namespace Kopfhoererpegel
             sliderStart = sliderValue = GetCalibration != null ? GetCalibration() : Meter.DefaultRoomCalibration;
             ShowSlider();
             ShowRoomLevel();
+            ShowMicLabel(null);
         }
 
         void SlideTo(double x)
@@ -784,6 +797,162 @@ namespace Kopfhoererpegel
             ShowSlider();
             ShowRoomLevel();
             FlashCalib(v);
+        }
+
+        // ---- room: microphone picker in the place of "Beenden" (only while the calibration is open) ----
+        readonly StackPanel quitPart = new StackPanel();
+        readonly Border micButton = new Border();
+        readonly ScrollViewer micScroll = new ScrollViewer();
+        FrameworkElement bubbleMain;
+        bool micOpen;
+        readonly TextBlock micName = new TextBlock();
+        readonly StackPanel micRows = new StackPanel();
+
+        FrameworkElement BuildMicPicker()
+        {
+            // A bit wider than "Beenden" (to the left), on a canvas so it does not widen the column.
+            micButton.Height = 50; micButton.Width = 140;
+            micButton.CornerRadius = new CornerRadius(25);
+            micButton.Padding = new Thickness(14, 0, 11, 0);
+            micButton.Background = Brush(Color.FromArgb(0x1E, 0xFF, 0xFF, 0xFF));
+            micButton.BorderBrush = Brush(Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF));
+            micButton.BorderThickness = new Thickness(1);
+            micButton.Cursor = System.Windows.Input.Cursors.Hand;
+            var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            texts.Children.Add(new TextBlock { Text = "Mikrofon", FontSize = 11.5, Foreground = Brush(Muted) });
+            micName.FontSize = 14; micName.FontWeight = FontWeights.SemiBold; micName.Foreground = Brush(Text);
+            micName.TextTrimming = TextTrimming.CharacterEllipsis;
+            texts.Children.Add(micName);
+            var chevron = new Path
+            {
+                Data = Geometry.Parse("M0,0 L4.5,4.5 L9,0"), Stroke = Brush(Muted), StrokeThickness = 1.7, Width = 9, Height = 5,
+                StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round,
+                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(5, 12, 0, 0)
+            };
+            var dock = new DockPanel();
+            DockPanel.SetDock(chevron, Dock.Right);
+            dock.Children.Add(chevron);
+            dock.Children.Add(texts);
+            micButton.Child = dock;
+            micButton.MouseEnter += delegate { micButton.Background = Brush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF)); };
+            micButton.MouseLeave += delegate { micButton.Background = Brush(Color.FromArgb(0x1E, 0xFF, 0xFF, 0xFF)); };
+            micButton.MouseLeftButtonUp += delegate { if (micOpen) CloseMicList(); else OpenMicList(); };
+            micButton.Opacity = 0; micButton.IsHitTestVisible = false;
+
+            var host = new Canvas { Width = 112, Height = 50, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top };
+            Canvas.SetRight(micButton, 0); Canvas.SetTop(micButton, 0);
+            host.Children.Add(micButton);
+            var g = new Grid { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top };
+            g.Children.Add(host);
+            return g;
+        }
+
+        // Scrolling list inside the bubble; rows fade out softly at the top and bottom edge.
+        FrameworkElement BuildMicScroll()
+        {
+            micScroll.VerticalScrollBarVisibility = ScrollBarVisibility.Hidden;
+            micScroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+            micScroll.CanContentScroll = false;
+            micScroll.Content = micRows;
+            micRows.Margin = new Thickness(0, 14, 0, 14);
+            micScroll.Margin = new Thickness(0, -11, 0, -12);  // up to the bubble edge, over its padding
+            var mask = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
+            mask.GradientStops.Add(new GradientStop(Colors.Transparent, 0));
+            mask.GradientStops.Add(new GradientStop(Colors.Black, 0.09));
+            mask.GradientStops.Add(new GradientStop(Colors.Black, 0.91));
+            mask.GradientStops.Add(new GradientStop(Colors.Transparent, 1));
+            micScroll.OpacityMask = mask;
+            micScroll.Visibility = Visibility.Collapsed;
+            micScroll.Opacity = 0;
+            return micScroll;
+        }
+
+        void FadeTo(UIElement e, double to)
+        {
+            e.BeginAnimation(OpacityProperty, new DoubleAnimation(to, TimeSpan.FromMilliseconds(200)) { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } });
+        }
+
+        void CloseMicList()
+        {
+            if (!micOpen) return;
+            micOpen = false;
+            bubbleMain.IsHitTestVisible = true;
+            micScroll.IsHitTestVisible = false;
+            FadeTo(bubbleMain, 1);
+            var a = new DoubleAnimation(0, TimeSpan.FromMilliseconds(160));
+            a.Completed += delegate { if (!micOpen) micScroll.Visibility = Visibility.Collapsed; };
+            micScroll.BeginAnimation(OpacityProperty, a);
+        }
+
+        // "Mikrofon (Wave 3 Mic)" → "Wave 3 Mic", "Wave 3 Mic (Elgato Wave:3)" → "Wave 3 Mic".
+        static string ShortMic(string name)
+        {
+            int open = name.IndexOf(" (");
+            if (open < 0 || !name.EndsWith(")")) return name;
+            string outer = name.Substring(0, open), inner = name.Substring(open + 2, name.Length - open - 3);
+            var generic = new[] { "Mikrofon", "Microphone", "Mikrofonarray", "Microphone Array", "Headset", "Line", "Line In", "Eingang", "Input" };
+            return generic.Any(w => w.Equals(outer, StringComparison.OrdinalIgnoreCase)) ? inner : outer;
+        }
+
+        static bool IsMic(string name, string setting)
+        {
+            return setting != null && name.IndexOf(setting, StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        void ShowMicLabel(List<string> mics)
+        {
+            var setting = GetRoomDevice != null ? GetRoomDevice() : null;
+            var match = mics == null ? null : mics.FirstOrDefault(n => IsMic(n, setting));
+            micName.Text = ShortMic(match ?? setting ?? "–");
+        }
+
+        internal void OpenMicList(bool instant = false)
+        {
+            var mics = ListMicrophones != null ? ListMicrophones() : new List<string>();
+            var setting = GetRoomDevice != null ? GetRoomDevice() : null;
+            ShowMicLabel(mics);
+            micRows.Children.Clear();
+            if (mics.Count == 0) micRows.Children.Add(new TextBlock { Text = "Kein Mikrofon gefunden", FontSize = 14, Foreground = Brush(Muted), Margin = new Thickness(10, 8, 10, 8) });
+            foreach (var name in mics)
+            {
+                var n = name;
+                bool on = IsMic(n, setting);
+                var row = new Border { CornerRadius = new CornerRadius(10), Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(-8, 0, -6, 0), Background = Brushes.Transparent, Cursor = System.Windows.Input.Cursors.Hand };
+                var line = new DockPanel();
+                var tick = new Path
+                {
+                    Data = Geometry.Parse("M0,5 L4,9 L12,0"), Stroke = Brush(Green), StrokeThickness = 2, Width = 12, Height = 9,
+                    StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round,
+                    VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), Visibility = on ? Visibility.Visible : Visibility.Hidden
+                };
+                DockPanel.SetDock(tick, Dock.Right);
+                line.Children.Add(tick);
+                var texts = new StackPanel();
+                texts.Children.Add(new TextBlock { Text = ShortMic(n), FontSize = 14.5, Foreground = Brush(on ? Green : Text), TextTrimming = TextTrimming.CharacterEllipsis });
+                if (ShortMic(n) != n) texts.Children.Add(new TextBlock { Text = n, FontSize = 11.5, Foreground = Brush(Muted), TextTrimming = TextTrimming.CharacterEllipsis });
+                line.Children.Add(texts);
+                row.Child = line;
+                row.MouseEnter += delegate { row.Background = Brush(Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF)); };
+                row.MouseLeave += delegate { row.Background = Brushes.Transparent; };
+                row.MouseLeftButtonUp += (s, e) =>
+                {
+                    e.Handled = true;
+                    if (!on && SetRoomDevice != null) SetRoomDevice(n);
+                    CloseMicList();
+                    micName.Text = ShortMic(n);
+                };
+                micRows.Children.Add(row);
+            }
+            // Exactly as high as the content it replaces, so the bubble keeps its size.
+            micScroll.Height = Math.Max(60, bubbleMain.ActualHeight) + 23;
+            micScroll.ScrollToTop();
+            micScroll.Visibility = Visibility.Visible;
+            micScroll.IsHitTestVisible = true;
+            bubbleMain.IsHitTestVisible = false;
+            micOpen = true;
+            if (instant) { bubbleMain.Opacity = 0; micScroll.Opacity = 1; return; }
+            FadeTo(bubbleMain, 0);
+            FadeTo(micScroll, 1);
         }
 
         // Room: half steps are visible ("102,5 dB"); with AirPods whole dB as before.
@@ -907,6 +1076,13 @@ namespace Kopfhoererpegel
             bubbleScale.ScaleX = bubbleScale.ScaleY = 0.94 + 0.06 * e;
             chevronTurn.Angle = 180 * e;
             bubble.IsHitTestVisible = expand > 0.5;
+            // Room: while the calibration is open, the microphone picker takes the place of "Beenden".
+            var m = room ? Smooth01((expand - 0.2) / 0.6) : 0;
+            quitPart.Opacity = 1 - m;
+            quitPart.IsHitTestVisible = m < 0.5;
+            micButton.Opacity = m;
+            micButton.IsHitTestVisible = m >= 0.5;
+            if (m < 0.5 && micOpen) CloseMicList();
             var eased = 1 - Math.Pow(1 - viewMix, 3);
             (SettingsShown ? (UIElement)settingsView : levelView).Opacity = eased;
         }

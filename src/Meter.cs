@@ -81,6 +81,7 @@ namespace Kopfhoererpegel
             var enumerator = CoreAudio.CreateEnumerator();
             var captures = new Dictionary<string, Capture>();
             Capture room = null;
+            string roomFor = null;
             var history = new Queue<double>();
             var lastScan = DateTime.MinValue;
             var nextTick = DateTime.Now;
@@ -113,6 +114,8 @@ namespace Kopfhoererpegel
                     catch { }
                     try
                     {
+                        // Another microphone picked in the card: reopen in the same pass, so the card stays in room mode.
+                        if (room != null && RoomDevice != roomFor) { room.Dispose(); room = null; }
                         if (captures.Count > 0 || RoomDevice == null)
                         {
                             if (room != null) { room.Dispose(); room = null; }
@@ -122,7 +125,7 @@ namespace Kopfhoererpegel
                             foreach (var e in CoreAudio.ActiveCaptureEndpoints(enumerator))
                             {
                                 var match = room == null && (e.Name + " " + e.InterfaceName).IndexOf(RoomDevice, StringComparison.OrdinalIgnoreCase) >= 0;
-                                if (match) { try { room = new Capture(e, "Raum", false); } catch { Marshal.ReleaseComObject(e.Device); } }
+                                if (match) { try { room = new Capture(e, "Raum", false); roomFor = RoomDevice; } catch { Marshal.ReleaseComObject(e.Device); } }
                                 else Marshal.ReleaseComObject(e.Device);
                             }
                         }
