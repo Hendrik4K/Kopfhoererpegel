@@ -25,7 +25,7 @@ Want to support it? The same Stream Deck version is available for €0.99 on the
 
 **Later:** start the same file again, or go to **Settings → Apps** → Headphone Level: **Change · Repair · Remove**. Newer version? Just start the new file, it offers "Update" and keeps your settings.  
 **Without installing:** click "Run without installing" at the bottom of the setup.  
-**No questions:** `Kopfhoererpegel.exe --quiet` sets everything up like "Quick setup", just without the Stream Deck plugin.
+**No questions:** `Kopfhoererpegel.exe --quiet` sets everything up like "Quick setup", just without the Stream Deck plugin (an update does bring a plugin you installed earlier up to date).
 
 The setup speaks English and German; the app's own interface is in German for now. The Stream Deck plugin follows the Stream Deck language (English or German).
 
@@ -56,7 +56,7 @@ Do not change my audio settings and do not install any other software.
 - **Frosted card like on iPhone**<br>Big round corners, softly blurred background, fades in and out gently. Stays open while the mouse is on the icon or the card.
 - **A tray icon that plays along**<br>Ear with a green check, yellow exclamation mark or red warning triangle, with three dots in time with the music below. Without AirPods it simply disappears.
 - **AirPods stay in music mode**<br>Measured via loopback; the hands-free channel is never opened, so no switch to phone-call quality.
-- **Stream Deck**<br>The same display on a key, press it to see the last 60 seconds, the key flashes red when it gets very loud.
+- **Stream Deck**<br>The same display on a key, press it to see the last 60 seconds, the key flashes red when it gets very loud. With room level switched on, the key shows the room level whenever no AirPods are connected, and switches back by itself.
 - **Linux too**<br>A Python/Qt version with the same card, see [`linux/`](linux/README.md).
 
 <ins>Why this exists:</ins> On my iPhone I check the headphone level all the time, on the PC there was nothing like it. Now there is.

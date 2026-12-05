@@ -25,7 +25,7 @@ Lieber unterstützen? Die gleiche Stream-Deck-Version gibt es für 0,99 € im E
 
 **Später:** Dieselbe Datei noch einmal starten, oder unter **Einstellungen → Apps** auf Kopfhörerpegel: **Ändern · Reparieren · Entfernen**. Neuere Version? Einfach die neue Datei starten, sie bietet „Aktualisieren“ an, deine Einstellungen bleiben.  
 **Ohne Installation:** Im Setup unten auf „Ohne Installation starten“.  
-**Ohne Fragen:** `Kopfhoererpegel.exe --quiet` richtet alles wie „Schnell einrichten“ ein, nur ohne Stream-Deck-Plugin.
+**Ohne Fragen:** `Kopfhoererpegel.exe --quiet` richtet alles wie „Schnell einrichten“ ein, nur ohne Stream-Deck-Plugin (ein Update bringt ein vorher installiertes Plugin aber mit auf den neuen Stand).
 
 **Stream Deck:** Das Plugin gibt es auch einzeln über den grünen Knopf. Doppelklicken, dann „Pegel“ oder „Verlauf“ aus der Kategorie „Kopfhörerpegel“ auf eine Taste ziehen.
 
@@ -54,7 +54,7 @@ Prüfe zuerst nur und frag mich vor jeder Änderung:
 - **Milchglas-Karte wie auf dem iPhone**<br>Große runde Ecken, weich gezeichneter Hintergrund, blendet sanft ein und aus. Bleibt offen, solange die Maus auf Symbol oder Karte ist.
 - **Tray-Symbol, das mitspielt**<br>Ohr mit grünem Haken, gelbem Ausrufezeichen oder rotem Warndreieck, darunter drei Punkte im Takt. Ohne AirPods verschwindet es einfach.
 - **AirPods bleiben im Musikmodus**<br>Gemessen wird per Loopback, der Freisprech-Kanal wird nie geöffnet, also kein Umschalten auf Telefonqualität.
-- **Stream Deck**<br>Dieselbe Anzeige auf einer Taste, Drücken zeigt die letzten 60 Sekunden, bei „Sehr laut“ blinkt die Taste rot.
+- **Stream Deck**<br>Dieselbe Anzeige auf einer Taste, Drücken zeigt die letzten 60 Sekunden, bei „Sehr laut“ blinkt die Taste rot. Ist der Raumpegel an, zeigt die Taste ohne verbundene AirPods den Raumpegel und wechselt von selbst zurück.
 - **Linux auch**<br>Eine Python/Qt-Version mit derselben Karte, siehe [`linux/`](linux/README.md).
 
 <ins>Warum es das gibt:</ins> Am iPhone schaue ich ständig auf „Kopfhörerpegel“, am PC gab es das nicht. Jetzt schon.

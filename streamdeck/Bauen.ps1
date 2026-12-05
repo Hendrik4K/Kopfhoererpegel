@@ -1,6 +1,6 @@
 # Builds the Stream Deck plugin into de.hendrik4k.kopfhoererpegel.sdPlugin (exe + pictures).
 #   -Installieren  copies it into the Stream Deck plugin folder and restarts Stream Deck
-#   -Paket         also writes Kopfhoererpegel.streamDeckPlugin (double-click installs it on any PC)
+#   -Paket         also writes Headphone-Level.streamDeckPlugin (double-click installs it on any PC)
 param([switch]$Installieren, [switch]$Paket)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
@@ -26,7 +26,7 @@ if ($LASTEXITCODE) { throw 'Kompilierung fehlgeschlagen.' }
 Write-Host "Gebaut: $plugin"
 
 if ($Paket) {
-    $ziel = Join-Path $root 'Kopfhoererpegel.streamDeckPlugin'
+    $ziel = Join-Path $root 'Headphone-Level.streamDeckPlugin'
     Remove-Item -LiteralPath $ziel -ErrorAction SilentlyContinue
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $zip = [IO.Compression.ZipFile]::Open($ziel, 'Create')
