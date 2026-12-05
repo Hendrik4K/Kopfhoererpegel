@@ -74,6 +74,8 @@ namespace Kopfhoererpegel
                     System.Diagnostics.Process.Start(Forms.Application.ExecutablePath, "--restart" + (demo ? " --demo" : ""));
                     app.Shutdown();
                 };
+                popup.VersionText = SetupPaths.Format(SetupPaths.Version);
+                if (!demo) { popup.CheckUpdate = Updates.Latest; popup.InstallUpdate = Updates.Install; }
                 popup.AutostartOn = AutostartOn;
                 popup.SetAutostart = SetAutostart;
                 // In room mode the same buttons calibrate the microphone.

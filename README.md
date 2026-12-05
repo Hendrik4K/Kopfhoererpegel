@@ -72,7 +72,7 @@ Right-click the ear and the card turns into the settings:
 
 - **Mit Windows starten** (start with Windows) to tick.
 - **Kalibrierung** (calibration): click it and a bubble with a short explanation rises above it, with **−1 dB**, **+1 dB** and **↺** (default 106 dB). Another click folds it away. To calibrate, play the same song on your iPhone and your PC at the same volume and compare.
-- **Beenden** (quit, the big button) and **Neu starten** (restart) below it.
+- **Beenden** (quit, the big button) and **Neu starten** (restart) below it. While the calibration is open, that line checks for updates instead: the green version number means you are up to date, a blue **Update …** installs the new version with one click (downloaded from the latest release, checked against its SHA-256, your settings stay).
 
 Move the mouse away from the card and the icon and the card fades out. Settings are stored in `%LOCALAPPDATA%\Kopfhoererpegel\einstellungen.txt`.
 

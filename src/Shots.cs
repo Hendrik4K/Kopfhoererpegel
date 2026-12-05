@@ -96,6 +96,14 @@ namespace Kopfhoererpegel
             popup.Render(new Reading { Connected = true, Room = true, Level = 72 });
             popup.UpdateLayout();
             SaveRoom(popup, file);
+            popup.VersionText = "26.12.05.4";
+            popup.SetUpdateState(Popup.UpdateState.Current);
+            popup.UpdateLayout();
+            SaveRoom(popup, file.Replace(".png", "-version.png"));
+            popup.SetUpdateState(Popup.UpdateState.Available, new Version(26, 12, 5, 5));
+            popup.UpdateLayout();
+            SaveRoom(popup, file.Replace(".png", "-update.png"));
+            popup.SetUpdateState(Popup.UpdateState.Idle);
             popup.OpenMicList(true);
             popup.UpdateLayout();
             SaveRoom(popup, file.Replace(".png", "-liste.png"));

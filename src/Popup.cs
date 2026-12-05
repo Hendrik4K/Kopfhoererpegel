@@ -549,6 +549,9 @@ namespace Kopfhoererpegel
         public Func<List<string>> ListMicrophones;  // room: active microphones for the picker
         public Func<string> GetRoomDevice;
         public Action<string> SetRoomDevice;
+        public Func<Version> CheckUpdate;           // update line: latest release (background thread), null = unknown
+        public Action InstallUpdate;                // download, verify and hand over to the quiet setup (background thread)
+        public string VersionText = "";
         public const double DefaultCalibration = 106;
         public bool SettingsShown { get; private set; }
 
@@ -674,17 +677,23 @@ namespace Kopfhoererpegel
             quit.MouseLeftButtonUp += delegate { if (Quit != null) Quit(); };
             HoverQuit(false);
             restart.Text = "Neu starten"; restart.FontSize = 14; restart.HorizontalAlignment = HorizontalAlignment.Center;
-            restart.Margin = new Thickness(0, 6, 0, 0); restart.Cursor = System.Windows.Input.Cursors.Hand;
+            restart.Cursor = System.Windows.Input.Cursors.Hand;
             restart.Background = Brushes.Transparent; restart.Padding = new Thickness(6, 0, 6, 0);
             restart.MouseEnter += delegate { HoverRestart(true); };
             restart.MouseLeave += delegate { HoverRestart(false); };
             restart.MouseLeftButtonUp += delegate { if (Restart != null) Restart(); };
             HoverRestart(false);
             quitPart.Children.Add(quit);
-            quitPart.Children.Add(restart);
-            var right = new Grid { Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Bottom };
-            right.Children.Add(quitPart);
-            right.Children.Add(BuildMicPicker());
+            var top = new Grid();
+            top.Children.Add(quitPart);
+            top.Children.Add(BuildMicPicker());
+            // Under it: "Neu starten"; with the calibration open the update line takes its place.
+            var bottom = new Grid { Margin = new Thickness(0, 6, 0, 0) };
+            bottom.Children.Add(restart);
+            bottom.Children.Add(BuildUpdateLine());
+            var right = new StackPanel { Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Bottom };
+            right.Children.Add(top);
+            right.Children.Add(bottom);
 
             v.Children.Add(optionsWrap);
             var grid = new Grid();
@@ -1034,6 +1043,104 @@ namespace Kopfhoererpegel
             restart.Foreground = Brush(on ? Text : Muted);
             restart.TextDecorations = on ? TextDecorations.Underline : null;
         }
+        // ---- Update line: "Updates suchen" -> "Suche Updates …" -> green version, or "Update X" to install ----
+        public enum UpdateState { Idle, Checking, Current, Available, Installing, CheckFailed, InstallFailed }
+        UpdateState updateState = UpdateState.Idle;
+        Version updateVersion;
+        DateTime updateChecked = DateTime.MinValue;
+        readonly Canvas updatePart = new Canvas { Width = 112, Height = 19 };
+        readonly TextBlock updateText = new TextBlock();
+        bool updateHover;
+        static readonly Color Blue = Color.FromRgb(0x0A, 0x84, 0xFF);
+
+        FrameworkElement BuildUpdateLine()
+        {
+            // The canvas keeps the column as narrow as "Beenden"; the text may stick out a bit on both sides.
+            updateText.FontSize = 14; updateText.Width = 170; updateText.TextAlignment = TextAlignment.Center;
+            updateText.Background = Brushes.Transparent;
+            Canvas.SetLeft(updateText, (112 - 170) / 2.0);
+            updatePart.Children.Add(updateText);
+            updateText.MouseEnter += delegate { updateHover = true; ShowUpdate(); };
+            updateText.MouseLeave += delegate { updateHover = false; ShowUpdate(); };
+            updateText.MouseLeftButtonUp += delegate { ClickUpdate(); };
+            updatePart.Opacity = 0; updatePart.IsHitTestVisible = false;
+            ShowUpdate();
+            return updatePart;
+        }
+
+        bool UpdateClickable { get { return updateState != UpdateState.Checking && updateState != UpdateState.Installing; } }
+
+        void ShowUpdate()
+        {
+            string t; Color c = Muted;
+            switch (updateState)
+            {
+                case UpdateState.Checking: t = "Suche Updates …"; break;
+                case UpdateState.Current: t = "Version " + VersionText; c = Green; break;
+                case UpdateState.Available: t = "Update " + SetupPaths.Format(updateVersion); c = Blue; break;
+                case UpdateState.Installing: t = "Lade Update …"; break;
+                case UpdateState.CheckFailed: t = "Erneut suchen"; break;
+                case UpdateState.InstallFailed: t = "Update fehlgeschlagen"; c = Red; break;
+                default: t = "Updates suchen"; break;
+            }
+            var hover = updateHover && UpdateClickable;
+            updateText.Text = t;
+            updateText.Foreground = Brush(hover && c == Muted ? Text : c);
+            updateText.TextDecorations = hover ? TextDecorations.Underline : null;
+            updateText.Cursor = UpdateClickable ? System.Windows.Input.Cursors.Hand : null;
+        }
+
+        // For the screenshot renderer.
+        public void SetUpdateState(UpdateState state, Version v = null) { updateState = state; updateVersion = v; ShowUpdate(); }
+
+        void AutoCheckUpdate()
+        {
+            if (updateState == UpdateState.Idle || updateState == UpdateState.CheckFailed
+                || ((updateState == UpdateState.Current || updateState == UpdateState.Available) && DateTime.Now - updateChecked > TimeSpan.FromMinutes(10)))
+                StartUpdateCheck();
+        }
+
+        void ClickUpdate()
+        {
+            if (!UpdateClickable) return;
+            if (updateState == UpdateState.Available || updateState == UpdateState.InstallFailed) StartUpdateInstall();
+            else StartUpdateCheck();
+        }
+
+        void StartUpdateCheck()
+        {
+            if (CheckUpdate == null) return;
+            var check = CheckUpdate;
+            SetUpdateState(UpdateState.Checking);
+            new System.Threading.Thread(() =>
+            {
+                Version latest = null; bool ok = true;
+                try { latest = check(); } catch { ok = false; }
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    updateChecked = DateTime.Now;
+                    if (!ok || latest == null) SetUpdateState(UpdateState.CheckFailed);
+                    else if (latest > SetupPaths.Version) SetUpdateState(UpdateState.Available, latest);
+                    else SetUpdateState(UpdateState.Current);
+                }));
+            }) { IsBackground = true }.Start();
+        }
+
+        void StartUpdateInstall()
+        {
+            if (InstallUpdate == null) return;
+            var install = InstallUpdate;
+            var v = updateVersion;
+            SetUpdateState(UpdateState.Installing, v);
+            new System.Threading.Thread(() =>
+            {
+                bool ok = true;
+                try { install(); } catch { ok = false; }
+                // On success the setup stops this app shortly; until then the line keeps saying "Lade Update …".
+                if (!ok) Dispatcher.BeginInvoke(new Action(() => SetUpdateState(UpdateState.InstallFailed, v)));
+            }) { IsBackground = true }.Start();
+        }
+
         bool autostartHover;
         public void HoverAutostart(bool on) { autostartHover = on; RefreshSettings(); }
 
@@ -1050,6 +1157,7 @@ namespace Kopfhoererpegel
 
         public void Unfold(bool open, bool instant = false)
         {
+            if (open && expandTarget < 0.5) AutoCheckUpdate();
             if (open && room && expandTarget < 0.5) StartSlider();
             expandTarget = open ? 1 : 0;
             RefreshSettings();
@@ -1083,6 +1191,12 @@ namespace Kopfhoererpegel
             micButton.Opacity = m;
             micButton.IsHitTestVisible = m >= 0.5;
             if (m < 0.5 && micOpen) CloseMicList();
+            // With the calibration open, "Neu starten" makes room for the update line.
+            var u = Smooth01((expand - 0.2) / 0.6);
+            restart.Opacity = 1 - u;
+            restart.IsHitTestVisible = u < 0.5;
+            updatePart.Opacity = u;
+            updatePart.IsHitTestVisible = u >= 0.5;
             var eased = 1 - Math.Pow(1 - viewMix, 3);
             (SettingsShown ? (UIElement)settingsView : levelView).Opacity = eased;
         }

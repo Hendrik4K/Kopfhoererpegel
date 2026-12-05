@@ -348,6 +348,8 @@ namespace Kopfhoererpegel
                     opts.Plugin = c.StreamDeck && !c.PluginUpToDate && c.PluginBundled != null;
                     if (Quiet)
                     {
+                        // A quiet update (from the app's update line) keeps what the user chose: deleted icons stay away.
+                        if (c.Installed) opts = CurrentOptions();
                         opts.Plugin = false;
                         if (mode == "remove") { rmData = false; rmPlugin = false; RunRemove(); }
                         else RunInstall(!c.Installed ? "install" : c.InstalledVersion != null && SetupPaths.Version > c.InstalledVersion ? "update" : "repair");

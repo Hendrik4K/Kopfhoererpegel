@@ -70,7 +70,7 @@ Rechtsklick aufs Ohr, und die Karte wird zu den Einstellungen:
 
 - **Mit Windows starten** zum Anhaken.
 - **Kalibrierung**: anklicken, dann steigt darüber eine Blase mit kurzer Erklärung auf, dazu **−1 dB**, **+1 dB** und **↺** (Standard 106 dB). Noch ein Klick klappt sie wieder zu. Zum Abgleichen dasselbe Lied am iPhone und am PC bei gleicher Lautstärke vergleichen.
-- **Beenden** (der große Knopf) und darunter **Neu starten**.
+- **Beenden** (der große Knopf) und darunter **Neu starten**. Bei geöffneter Kalibrierung sucht diese Zeile stattdessen nach Updates: Die grüne Versionsnummer heißt aktuell, ein blaues **Update …** installiert die neue Version mit einem Klick (aus dem neuesten Release geladen, per SHA-256 geprüft, deine Einstellungen bleiben).
 
 Maus weg von Karte und Symbol, und die Karte blendet sich aus. Die Einstellungen liegen in `%LOCALAPPDATA%\Kopfhoererpegel\einstellungen.txt`.
 
