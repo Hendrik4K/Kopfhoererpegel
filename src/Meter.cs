@@ -17,6 +17,9 @@ namespace Kopfhoererpegel
         public double VolumePercent;
         public bool Muted;
         public double[] History = new double[0];   // one value per second, oldest first (NaN = silence)
+        public bool Room;                          // measured with the room microphone (no AirPods connected)
+        public double Raw = double.NaN;            // level without the 20 dB floor (calibration bubble); -inf = silent
+        public double RawCalibration;              // calibration that Raw was computed with
     }
 
     // Records what Windows sends to the AirPods (WASAPI loopback, so nothing is opened on the headphones themselves),
@@ -29,6 +32,13 @@ namespace Kopfhoererpegel
         const int WindowTicks = 8;  // 8 x 125 ms = 1 s average
 
         public double Calibration = 106;  // dB SPL that a full-scale square wave would reach at 100 % volume
+
+        // Room level (local add-on): while no AirPods are connected, the microphone whose name contains RoomDevice
+        // ("Wave 3 Mic") is recorded instead. RoomCalibration = dB SPL of a full-scale signal at the microphone.
+        // Null = off. The microphone is only opened while there are no AirPods.
+        public string RoomDevice;
+        public const double DefaultRoomCalibration = 100;
+        public double RoomCalibration = DefaultRoomCalibration;
 
         readonly object gate = new object();
         Reading current = new Reading();
@@ -70,6 +80,7 @@ namespace Kopfhoererpegel
         {
             var enumerator = CoreAudio.CreateEnumerator();
             var captures = new Dictionary<string, Capture>();
+            Capture room = null;
             var history = new Queue<double>();
             var lastScan = DateTime.MinValue;
             var nextTick = DateTime.Now;
@@ -100,12 +111,30 @@ namespace Kopfhoererpegel
                         }
                     }
                     catch { }
+                    try
+                    {
+                        if (captures.Count > 0 || RoomDevice == null)
+                        {
+                            if (room != null) { room.Dispose(); room = null; }
+                        }
+                        else if (room == null)
+                        {
+                            foreach (var e in CoreAudio.ActiveCaptureEndpoints(enumerator))
+                            {
+                                var match = room == null && (e.Name + " " + e.InterfaceName).IndexOf(RoomDevice, StringComparison.OrdinalIgnoreCase) >= 0;
+                                if (match) { try { room = new Capture(e, "Raum", false); } catch { Marshal.ReleaseComObject(e.Device); } }
+                                else Marshal.ReleaseComObject(e.Device);
+                            }
+                        }
+                    }
+                    catch { }
                 }
 
                 foreach (var c in captures.Values.ToList())
                 {
                     if (!c.Drain()) { c.Dispose(); captures.Remove(c.Id); }
                 }
+                if (room != null && !room.Drain()) { room.Dispose(); room = null; }
 
                 if (DateTime.Now >= nextTick)
                 {
@@ -113,7 +142,7 @@ namespace Kopfhoererpegel
                     if (nextTick < DateTime.Now) nextTick = DateTime.Now.AddMilliseconds(TickMs);
                     ticks++;
 
-                    var r = new Reading { Connected = captures.Count > 0 };
+                    var r = new Reading { Connected = captures.Count > 0 || room != null, Room = captures.Count == 0 && room != null };
                     Capture loudest = null;
                     double best = double.NegativeInfinity;
                     foreach (var c in captures.Values)
@@ -121,11 +150,13 @@ namespace Kopfhoererpegel
                         var db = c.Tick(Calibration);
                         if (loudest == null || db > best) { loudest = c; best = db; }
                     }
+                    if (r.Room) { loudest = room; r.RawCalibration = RoomCalibration; best = room.Tick(r.RawCalibration); }
                     if (loudest != null)
                     {
                         r.DeviceName = loudest.Name;
                         r.VolumePercent = loudest.VolumePercent;
                         r.Muted = loudest.Muted;
+                        r.Raw = best;
                         r.Level = best > 20 ? best : double.NaN;  // below that it is silence / noise floor
                         r.Fast = loudest.Fast > 20 ? loudest.Fast : double.NaN;
                     }
@@ -145,9 +176,10 @@ namespace Kopfhoererpegel
                 // Wakes up for the next tick, or after 40 ms to empty the capture buffer (it holds 200 ms).
                 // Without AirPods there is nothing to read: only the tick (and every 2 s the device scan).
                 var wait = (int)(nextTick - DateTime.Now).TotalMilliseconds;
-                Thread.Sleep(Math.Max(1, Math.Min(captures.Count > 0 ? 40 : TickMs, wait)));
+                Thread.Sleep(Math.Max(1, Math.Min(captures.Count > 0 || room != null ? 40 : TickMs, wait)));
             }
             foreach (var c in captures.Values) c.Dispose();
+            if (room != null) room.Dispose();
         }
 
         class Capture : IDisposable
@@ -161,6 +193,7 @@ namespace Kopfhoererpegel
             readonly CoreAudio.IAudioCaptureClient capture;
             readonly CoreAudio.IAudioEndpointVolume volume;
             readonly CoreAudio.Format format;
+            readonly bool loopback;  // false = a microphone: what it records is the level, no volume to add
             readonly AWeighting[] weighting;
             readonly double[] ring = new double[WindowTicks];
             int ringPos;
@@ -168,9 +201,9 @@ namespace Kopfhoererpegel
             float[] floats = new float[0];
             byte[] raw = new byte[0];
 
-            public Capture(CoreAudio.Endpoint e, string name)
+            public Capture(CoreAudio.Endpoint e, string name, bool loopback = true)
             {
-                Id = e.Id; Name = name; device = e.Device;
+                Id = e.Id; Name = name; device = e.Device; this.loopback = loopback;
                 client = CoreAudio.Activate<CoreAudio.IAudioClient>(device, CoreAudio.IID_IAudioClient);
                 IntPtr mix;
                 Marshal.ThrowExceptionForHR(client.GetMixFormat(out mix));
@@ -178,7 +211,7 @@ namespace Kopfhoererpegel
                 {
                     format = CoreAudio.ReadFormat(mix);
                     Marshal.ThrowExceptionForHR(client.Initialize(CoreAudio.AUDCLNT_SHAREMODE_SHARED,
-                        CoreAudio.AUDCLNT_STREAMFLAGS_LOOPBACK, 2000000 /* 200 ms */, 0, mix, IntPtr.Zero));
+                        loopback ? CoreAudio.AUDCLNT_STREAMFLAGS_LOOPBACK : 0, 2000000 /* 200 ms */, 0, mix, IntPtr.Zero));
                 }
                 finally { Marshal.FreeCoTaskMem(mix); }
                 var iid = CoreAudio.IID_IAudioCaptureClient;
@@ -275,6 +308,7 @@ namespace Kopfhoererpegel
                 catch { }
                 VolumePercent = Math.Round(scalar * 100);
                 Muted = mute;
+                if (!loopback) db = 0;  // the microphone's own gain is part of its calibration
                 Fast = double.NegativeInfinity;
                 if (mute) return double.NegativeInfinity;
                 var blockSquare = block / (format.SampleRate * (double)TickMs / 1000);
@@ -313,6 +347,56 @@ namespace Kopfhoererpegel
             t.Start();
             t.Join(4000);
             return name;
+        }
+
+        // Active microphones for the setup's room switch (names as Windows shows them), the default one first.
+        // AirPods are left out: room measuring is for when they are not there.
+        public static List<string> Microphones()
+        {
+            var names = new List<string>();
+            var t = new Thread(() =>
+            {
+                try
+                {
+                    var en = CoreAudio.CreateEnumerator();
+                    string def = null;
+                    CoreAudio.IMMDevice d;
+                    if (en.GetDefaultAudioEndpoint(1, 0, out d) == 0 && d != null)
+                    {
+                        string id; d.GetId(out id); def = id;
+                        Marshal.ReleaseComObject(d);
+                    }
+                    foreach (var e in CoreAudio.ActiveCaptureEndpoints(en))
+                    {
+                        if (e.Name.Length > 0 && (e.Name + e.InterfaceName).IndexOf("AirPods", StringComparison.OrdinalIgnoreCase) < 0)
+                        {
+                            if (e.Id == def) names.Insert(0, e.Name); else names.Add(e.Name);
+                        }
+                        Marshal.ReleaseComObject(e.Device);
+                    }
+                }
+                catch { }
+            });
+            t.SetApartmentState(ApartmentState.MTA);
+            t.Start();
+            t.Join(4000);
+            return names;
+        }
+
+        // --probe-raum <mic name> <calibration> <file>: 15 s of room levels, one line per second.
+        public static void ProbeRoom(string device, double calibration, string file)
+        {
+            var sb = new StringBuilder();
+            var m = new Meter { RoomDevice = device, RoomCalibration = calibration };
+            m.Start();
+            for (int i = 0; i < 15; i++)
+            {
+                Thread.Sleep(1000);
+                var r = m.Current;
+                sb.AppendFormat("{0,3} s  raum={1}  verbunden={2}  Pegel={3:0.0}  schnell={4:0.0}\r\n", i + 1, r.Room, r.Connected, r.Level, r.Fast);
+            }
+            m.Stop();
+            System.IO.File.WriteAllText(file, sb.ToString(), Encoding.UTF8);
         }
 
         public static void Probe(string file)

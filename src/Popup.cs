@@ -49,12 +49,30 @@ namespace Kopfhoererpegel
         double viewHeight;
 
         // Start notice: "Kopfhörerpegel läuft" in the title, so a start without AirPods is still visible.
-        bool running;
+        bool running, room;
         public void ShowRunning(bool on)
         {
             running = on;
-            titleLabel.Text = on ? "Kopfhörerpegel läuft" : "Kopfhörerpegel";
+            UpdateTitle();
             if (on && introT > TitleHold) StartIntro();
+        }
+
+        // "Raumpegel" while the room microphone measures (local add-on, no AirPods connected).
+        void UpdateTitle()
+        {
+            var t = (room ? "Raumpegel" : "Kopfhörerpegel") + (running ? " läuft" : "");
+            if (titleLabel.Text != t) titleLabel.Text = t;
+        }
+
+        public void SetRoom(bool on)
+        {
+            if (room == on) return;
+            room = on;
+            UpdateTitle();
+            ApplyRoomContent();
+            if (room && expandTarget > 0.5) StartSlider();
+            ApplyExpand();
+            if (SettingsShown) { RefreshSettings(); SyncHeight(true); }
         }
         readonly Ellipse statusDot = new Ellipse(), bangDot = new Ellipse();
         readonly Path statusMark = new Path();
@@ -189,20 +207,25 @@ namespace Kopfhoererpegel
             card.SizeChanged += delegate { SetCorner(corner); KeepBackdrop(); };
             card.VerticalAlignment = VerticalAlignment.Bottom;
             // The window is as tall as the tallest view; the transparent part above the card lets clicks through.
-            var room = new Grid();
-            room.Children.Add(card);
+            var host = new Grid();
+            host.Children.Add(card);
             levelView.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             double levelHeight = levelView.DesiredSize.Height;
             settingsView.Visibility = Visibility.Visible;
             expand = 1; ApplyExpand();
             settingsView.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             double settingsHeight = settingsView.DesiredSize.Height;
+            // The room bubble (slider) may be taller than the one with −1 / +1.
+            room = true; ApplyRoomContent(); ApplyExpand();
+            settingsView.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            settingsHeight = Math.Max(settingsHeight, settingsView.DesiredSize.Height);
+            room = false; ApplyRoomContent();
             expand = 0; ApplyExpand();
             settingsView.Visibility = Visibility.Collapsed;
-            room.Height = Math.Ceiling(Math.Max(levelHeight, settingsHeight)) + 2;
+            host.Height = Math.Ceiling(Math.Max(levelHeight, settingsHeight)) + 24;  // a little room to spare above the tallest view
             viewHeight = levelHeight;
             viewport.Height = viewHeight;
-            Content = room;
+            Content = host;
             fade.Tick += delegate { FadeStep(); };
         }
 
@@ -310,7 +333,11 @@ namespace Kopfhoererpegel
             if (r.Connected && !double.IsNaN(r.Level)) { lastSound = clock; lastPlay = StatusOf(r); }
         }
 
-        public void Render(Reading r) { if (r != null) current = r; }
+        public void Render(Reading r)
+        {
+            if (r != null) current = r;
+            if (room && SettingsShown && expandTarget > 0.5) { UpdateRoomBase(); ShowRoomLevel(); }
+        }
 
         // Screenshot renderer: the state the card would open with (the app does this in ShowAtTray).
         public void Snap(Reading r) { if (r != null) current = r; AnimateTexts(current, true); SyncHeight(true); }
@@ -514,6 +541,9 @@ namespace Kopfhoererpegel
         public Action<bool> SetAutostart;
         public Func<double> GetCalibration;
         public Action<double> SetCalibration;
+        public Func<double> ResetCalibration;
+        public Action<double> SetCalibrationLive;   // room slider: while dragging
+        public Action CommitCalibration;            // room slider: let go (saves)
         public const double DefaultCalibration = 106;
         public bool SettingsShown { get; private set; }
 
@@ -592,13 +622,13 @@ namespace Kopfhoererpegel
             calibOptions.Margin = new Thickness(0, 10, 0, 0);
             calibOptions.Children.Add(Pill("−1 dB", () => GetCalibration() - 1));
             calibOptions.Children.Add(Pill("+1 dB", () => GetCalibration() + 1));
-            var reset = Pill("", () => DefaultCalibration);  // Segoe "Refresh"
+            var reset = Pill("", () => ResetCalibration != null ? ResetCalibration() : DefaultCalibration);  // Segoe "Refresh"
             ((TextBlock)reset.Child).FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
             ((TextBlock)reset.Child).FontSize = 13;
             reset.Width = 30; reset.Padding = new Thickness(0, 1, 0, 0);
             ((TextBlock)reset.Child).HorizontalAlignment = HorizontalAlignment.Center;
             calibOptions.Children.Add(reset);
-            var explain = new TextBlock
+            var explain = explainText = new TextBlock
             {
                 Text = "Der Pegel wird aus dem Ton berechnet, nicht im Ohr gemessen. Zeigt die Karte mehr oder weniger als dein iPhone, gleichst du das hier Schritt für Schritt an.",
                 FontSize = 13, Foreground = Brush(Color.FromRgb(0xC8, 0xC8, 0xC8)), TextWrapping = TextWrapping.Wrap, LineHeight = 18
@@ -606,6 +636,7 @@ namespace Kopfhoererpegel
             var inner = new StackPanel();
             inner.Children.Add(explain);
             inner.Children.Add(calibOptions);
+            inner.Children.Add(BuildRoomSlider());
             bubble.Child = inner;
             bubble.Background = Brush(Color.FromArgb(0x1E, 0xFF, 0xFF, 0xFF));
             bubble.BorderBrush = Brush(Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF));
@@ -618,8 +649,7 @@ namespace Kopfhoererpegel
             optionsWrap.ClipToBounds = true;
             optionsWrap.Background = Brushes.Transparent;
             optionsWrap.Child = bubble;
-            bubble.Measure(new Size(BarWidth, double.PositiveInfinity));
-            optionsHeight = Math.Ceiling(bubble.DesiredSize.Height) + 12;
+            MeasureBubble();
             var left = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom };
             left.Children.Add(calib);
             left.Children.Add(auto);
@@ -658,6 +688,160 @@ namespace Kopfhoererpegel
             return v;
         }
 
+        void MeasureBubble()
+        {
+            bubble.Measure(new Size(BarWidth, double.PositiveInfinity));
+            optionsHeight = Math.Ceiling(bubble.DesiredSize.Height) + 12;
+        }
+
+        // ---- room level (local add-on): a slider as wide as the bubble instead of −1 / +1 ----
+        // Right = higher, left = lower, ±15 dB around the value it was opened with; the mouse wheel moves 0.5 dB.
+        // Above it the live level, so it can be matched to a phone app lying next to the microphone.
+        const string HeadphoneExplain = "Der Pegel wird aus dem Ton berechnet, nicht im Ohr gemessen. Zeigt die Karte mehr oder weniger als dein iPhone, gleichst du das hier Schritt für Schritt an.";
+        const string RoomExplain = "Halte dein Handy mit einer Dezibel-Mess-App\nan dein Mikrofon.";
+        const double SliderSpan = 15, SliderStep = 0.5, ThumbSize = 22;
+        TextBlock explainText;
+        const double RoomCalibLift = 6;
+        readonly StackPanel roomPanel = new StackPanel { Margin = new Thickness(0, 10, 0, 0), Background = Brushes.Transparent };
+        readonly TextBlock roomLevel = new TextBlock(), roomOffset = new TextBlock();
+        readonly Canvas sliderTrack = new Canvas();
+        readonly Rectangle sliderFill = new Rectangle();
+        readonly Ellipse sliderThumb = new Ellipse();
+        double sliderStart, sliderValue, sliderWidth;
+        bool sliderDrag;
+
+        FrameworkElement BuildRoomSlider()
+        {
+            sliderWidth = BarWidth - 28;
+            roomLevel.FontSize = 20; roomLevel.FontWeight = FontWeights.SemiBold; roomLevel.Foreground = Brush(Text);
+            roomOffset.FontSize = 13; roomOffset.Foreground = Brush(Muted); roomOffset.VerticalAlignment = VerticalAlignment.Bottom; roomOffset.Margin = new Thickness(0, 0, 0, 3);
+            var head = new DockPanel { LastChildFill = false, Margin = new Thickness(0, 0, 0, 6) };
+            DockPanel.SetDock(roomOffset, Dock.Right);
+            head.Children.Add(roomOffset);
+            head.Children.Add(roomLevel);
+
+            var rail = new Rectangle { Width = sliderWidth - ThumbSize, Height = 6, RadiusX = 3, RadiusY = 3, Fill = Brush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF)) };
+            sliderFill.Height = 6; sliderFill.RadiusX = sliderFill.RadiusY = 3; sliderFill.Fill = Brush(Green);
+            sliderThumb.Width = sliderThumb.Height = ThumbSize; sliderThumb.Fill = Brush(Text);
+            sliderThumb.Effect = new DropShadowEffect { BlurRadius = 8, ShadowDepth = 1, Opacity = 0.45 };
+            sliderTrack.Width = sliderWidth; sliderTrack.Height = ThumbSize + 14;
+            sliderTrack.Background = Brushes.Transparent;
+            sliderTrack.Cursor = System.Windows.Input.Cursors.SizeWE;
+            double railTop = (sliderTrack.Height - 6) / 2;
+            Canvas.SetLeft(rail, ThumbSize / 2); Canvas.SetTop(rail, railTop);
+            Canvas.SetTop(sliderFill, railTop);
+            Canvas.SetTop(sliderThumb, (sliderTrack.Height - ThumbSize) / 2);
+            sliderTrack.Children.Add(rail);
+            // Ticks every 5 dB, the middle one (the value it was opened with) a bit taller.
+            for (int i = -3; i <= 3; i++)
+            {
+                var x = ThumbSize / 2 + (i * 5 + SliderSpan) / (2 * SliderSpan) * (sliderWidth - ThumbSize);
+                var t = new Rectangle { Width = 1.5, Height = i == 0 ? 10 : 6, Fill = Brush(Color.FromArgb(0x60, 0xFF, 0xFF, 0xFF)) };
+                Canvas.SetLeft(t, x - 0.75); Canvas.SetTop(t, sliderTrack.Height - (i == 0 ? 10 : 6));
+                sliderTrack.Children.Add(t);
+            }
+            sliderTrack.Children.Add(sliderFill);
+            sliderTrack.Children.Add(sliderThumb);
+            sliderTrack.MouseLeftButtonDown += (s, e) => { sliderDrag = true; sliderTrack.CaptureMouse(); SlideTo(e.GetPosition(sliderTrack).X); e.Handled = true; };
+            sliderTrack.MouseMove += (s, e) => { if (sliderDrag) SlideTo(e.GetPosition(sliderTrack).X); };
+            sliderTrack.MouseLeftButtonUp += (s, e) =>
+            {
+                sliderDrag = false; sliderTrack.ReleaseMouseCapture();
+                if (CommitCalibration != null) CommitCalibration();
+                RefreshSettings();
+            };
+            roomPanel.MouseWheel += (s, e) =>
+            {
+                SetSlider(sliderValue + (e.Delta > 0 ? SliderStep : -SliderStep));
+                if (CommitCalibration != null) CommitCalibration();
+                RefreshSettings();
+            };
+            roomPanel.Children.Add(head);
+            roomPanel.Children.Add(sliderTrack);
+            roomPanel.Visibility = Visibility.Collapsed;
+            return roomPanel;
+        }
+
+        void StartSlider()
+        {
+            sliderStart = sliderValue = GetCalibration != null ? GetCalibration() : Meter.DefaultRoomCalibration;
+            ShowSlider();
+            ShowRoomLevel();
+        }
+
+        void SlideTo(double x)
+        {
+            var t = Math.Max(0, Math.Min(1, (x - ThumbSize / 2) / (sliderWidth - ThumbSize)));
+            SetSlider(sliderStart - SliderSpan + t * 2 * SliderSpan);
+        }
+
+        void SetSlider(double v)
+        {
+            v = Math.Round(Math.Max(sliderStart - SliderSpan, Math.Min(sliderStart + SliderSpan, v)) / SliderStep) * SliderStep;
+            if (v == sliderValue) return;
+            sliderValue = v;
+            if (SetCalibrationLive != null) SetCalibrationLive(v);
+            ShowSlider();
+            ShowRoomLevel();
+            FlashCalib(v);
+        }
+
+        // Room: half steps are visible ("102,5 dB"); with AirPods whole dB as before.
+        string CalibText(double v) { return v.ToString(room ? "0.0" : "0") + " dB"; }
+
+        // The new calibration shows up in the row below at once and glows green briefly, then fades back to grey.
+        void FlashCalib(double v)
+        {
+            calibValue.Text = CalibText(v);
+            var brush = new SolidColorBrush(Green);
+            calibValue.Foreground = brush;
+            brush.BeginAnimation(SolidColorBrush.ColorProperty,
+                new ColorAnimation(Green, Muted, TimeSpan.FromMilliseconds(900)) { BeginTime = TimeSpan.FromMilliseconds(250), EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn } });
+        }
+
+        void ShowSlider()
+        {
+            var x = ThumbSize / 2 + (sliderValue - sliderStart + SliderSpan) / (2 * SliderSpan) * (sliderWidth - ThumbSize);
+            Canvas.SetLeft(sliderThumb, x - ThumbSize / 2);
+            var mid = ThumbSize / 2 + (sliderWidth - ThumbSize) / 2;
+            Canvas.SetLeft(sliderFill, Math.Min(mid, x)); sliderFill.Width = Math.Abs(x - mid);
+            var d = sliderValue - sliderStart;
+            roomOffset.Text = "Abgleich " + (d > 0 ? "+" : d < 0 ? "−" : "±") + Math.Abs(d).ToString("0.0") + " dB";
+        }
+
+        // Microphone level without calibration (dBFS), averaged over about 1 s so the number holds still
+        // while calibrating. Shown as roomBase + slider value: the number follows the slider at once, 1:1.
+        double roomPower = double.NaN;
+
+        void UpdateRoomBase()
+        {
+            var r = current;
+            if (r == null || r.Muted || double.IsInfinity(r.Raw) || double.IsNaN(r.Raw)) return;
+            var p = Math.Pow(10, (r.Raw - r.RawCalibration) / 10);
+            roomPower = double.IsNaN(roomPower) ? p : roomPower * 0.7 + p * 0.3;  // ~4 updates per second: about 1 s
+        }
+
+        void ShowRoomLevel()
+        {
+            // Never just a dash while calibrating: muted mic is named, a gap in the music keeps the last value.
+            string t;
+            if (current != null && current.Muted) t = "Mikro stumm";
+            else if (!double.IsNaN(roomPower)) t = "Live " + Math.Round(10 * Math.Log10(roomPower) + sliderValue).ToString("0") + " dB";
+            else t = "Kein Ton am Mikro";
+            if (roomLevel.Text != t) roomLevel.Text = t;
+        }
+
+        // Which content the bubble has: −1 / +1 (AirPods) or the slider (room).
+        void ApplyRoomContent()
+        {
+            explainText.Text = room ? RoomExplain : HeadphoneExplain;
+            calibOptions.Visibility = room ? Visibility.Collapsed : Visibility.Visible;
+            roomPanel.Visibility = room ? Visibility.Visible : Visibility.Collapsed;
+            // Room: "Kalibrierung" moves up to the height of "Beenden" (with AirPods it stays above "Mit Windows starten").
+            ((FrameworkElement)calibRow).Margin = new Thickness(1, 0, 0, room ? RoomCalibLift : 0);
+            MeasureBubble();
+        }
+
         Border Pill(string text, Func<double> value)
         {
             var b = new Border
@@ -691,12 +875,13 @@ namespace Kopfhoererpegel
             check.Stroke = auto ? null : Brush(Color.FromArgb(autostartHover ? (byte)0xB0 : (byte)0x70, 0xFF, 0xFF, 0xFF));
             check.Width = check.Height = auto ? 22 : 20.4;
             checkMark.Visibility = auto ? Visibility.Visible : Visibility.Hidden;
-            calibValue.Text = GetCalibration != null ? GetCalibration().ToString("0") + " dB" : "";
+            calibValue.Text = GetCalibration != null ? CalibText(GetCalibration()) : "";
             if (calibChevron != null) calibChevron.Stroke = Brush(calibHover || expandTarget > 0.5 ? Text : Muted);
         }
 
         public void Unfold(bool open, bool instant = false)
         {
+            if (open && room && expandTarget < 0.5) StartSlider();
             expandTarget = open ? 1 : 0;
             RefreshSettings();
             if (instant) { expand = expandTarget; ApplyExpand(); SyncHeight(true); }

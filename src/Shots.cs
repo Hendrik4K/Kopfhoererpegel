@@ -80,6 +80,32 @@ namespace Kopfhoererpegel
         static BitmapSource wallpaper;
         static ImageSource trayIcon;
 
+        // --render-raum <file>: the whole card window with the room calibration bubble open (checks that nothing is cut off).
+        public static void RenderRoom(string file)
+        {
+            var popup = new Popup { Left = -30000, Top = -30000, ShowActivated = false };
+            popup.AutostartOn = () => true;
+            popup.GetCalibration = () => 100;
+            popup.Show();
+            popup.SetRoom(true);
+            popup.Render(new Reading { Connected = true, Room = true, Level = 72 });
+            popup.ShowView(true, true);
+            popup.Unfold(true, true);
+            popup.Render(new Reading { Connected = true, Room = true, Level = 72 });
+            popup.UpdateLayout();
+            var root = (FrameworkElement)popup.Content;
+            var rtb = new RenderTargetBitmap((int)Math.Ceiling(root.ActualWidth * S), (int)Math.Ceiling(root.ActualHeight * S), 96 * S, 96 * S, PixelFormats.Pbgra32);
+            var dv = new DrawingVisual();
+            using (var dc = dv.RenderOpen())
+            {
+                dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x50, 0x60, 0x70)), null, new Rect(0, 0, root.ActualWidth, root.ActualHeight));
+                dc.DrawRectangle(new VisualBrush(root), null, new Rect(0, 0, root.ActualWidth, root.ActualHeight));
+            }
+            rtb.Render(dv);
+            Save(rtb, file);
+            popup.Close();
+        }
+
         public static void Render(string dir, string wallpaperFile, string recordFile)
         {
             // Optional picture for the record label of the music player (not in the repo); without it a sunset label.

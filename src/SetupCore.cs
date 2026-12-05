@@ -88,6 +88,7 @@ namespace Kopfhoererpegel
     class SetupOptions
     {
         public bool Desktop = true, StartMenu = true, Autostart = true, Tray = true, Plugin = true;
+        public string Room;                   // microphone for the room level (no AirPods), null = off
 
         public SetupOptions Clone() { return (SetupOptions)MemberwiseClone(); }
     }
@@ -103,6 +104,8 @@ namespace Kopfhoererpegel
         public Version InstalledVersion;
         public string RunningFrom;            // path of a running app, or null
         public string OldAutostart;           // Run value pointing somewhere else (portable copy), or null
+        public List<string> Mics = new List<string>();  // active microphones, the default one first
+        public string Room;                   // microphone set for the room level now, or null
 
         public bool PluginUpToDate
         {
@@ -118,6 +121,8 @@ namespace Kopfhoererpegel
         {
             var c = new SetupCheck();
             try { c.AirPods = Meter.ConnectedAirPods(); } catch { }
+            try { c.Mics = Meter.Microphones(); } catch { }
+            c.Room = SetupOps.RoomSetting();
             c.StreamDeck = Directory.Exists(SetupPaths.StreamDeckData)
                 || File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"Elgato\StreamDeck\StreamDeck.exe"));
             try
@@ -440,6 +445,31 @@ namespace Kopfhoererpegel
             if (!Journal.Has("regkey")) Journal.Add("regkey", @"HKCU\" + SetupPaths.UninstallKey);
         }
 
+        static string SettingsFile { get { return Path.Combine(SetupPaths.DataDir, "einstellungen.txt"); } }
+
+        // Microphone for the room level ("Raum=" in einstellungen.txt), or null.
+        public static string RoomSetting()
+        {
+            try
+            {
+                if (!File.Exists(SettingsFile)) return null;
+                foreach (var line in File.ReadAllLines(SettingsFile))
+                    if (line.StartsWith("Raum=") && line.Length > 5) return line.Substring(5).Trim();
+            }
+            catch { }
+            return null;
+        }
+
+        // Sets or removes "Raum=". The app is stopped at this point, so it does not overwrite the file.
+        // The room calibration stays, so switching back on keeps it.
+        public static void SetRoom(string mic)
+        {
+            Directory.CreateDirectory(SetupPaths.DataDir);
+            var lines = File.Exists(SettingsFile) ? File.ReadAllLines(SettingsFile).Where(l => !l.StartsWith("Raum=")).ToList() : new List<string>();
+            if (mic != null) lines.Add("Raum=" + mic);
+            File.WriteAllLines(SettingsFile, lines);
+        }
+
         public static void StartApp()
         {
             Process.Start(new ProcessStartInfo(SetupPaths.InstalledExe) { UseShellExecute = true, WorkingDirectory = SetupPaths.InstallDir });
@@ -609,6 +639,11 @@ namespace Kopfhoererpegel
             { "opt_auto_sub", new[] { "Startet still, ohne Karte.", "Starts quietly, without the card." } },
             { "opt_tray", new[] { "Ohr immer in der Taskleiste zeigen", "Always show the ear in the taskbar" } },
             { "opt_tray_sub", new[] { "Statt im ^-Überlauf. Greift, sobald das Ohr das erste Mal erscheint.", "Instead of the ^ overflow. Takes effect once the ear first appears." } },
+            { "opt_room", new[] { "Raumpegel übers Mikrofon", "Room level via microphone" } },
+            { "opt_room_sub", new[] { "Ohne AirPods misst das Mikrofon, wie laut es im Raum ist. Windows zeigt dabei das Mikrofon-Symbol.", "Without AirPods, the microphone measures how loud the room is. Windows shows the microphone icon meanwhile." } },
+            { "opt_room_mic", new[] { "Mikrofon: {0}", "Microphone: {0}" } },
+            { "opt_room_next", new[] { "anderes wählen", "pick another" } },
+            { "step_room", new[] { "Raumpegel einstellen", "Setting the room level" } },
             { "opt_sd", new[] { "Stream-Deck-Plugin installieren", "Install the Stream Deck plugin" } },
             { "opt_sd_sub", new[] { "Stream Deck fragt danach noch einmal nach.", "Stream Deck asks once more afterwards." } },
             { "opt_sd_off", new[] { "Kein Stream Deck gefunden.", "No Stream Deck found." } },

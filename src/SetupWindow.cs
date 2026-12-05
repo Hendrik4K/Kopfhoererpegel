@@ -286,6 +286,7 @@ namespace Kopfhoererpegel
                 w.RefreshChrome();
                 w.FixHeight();
                 w.check = new SetupCheck { AirPods = "AirPods Pro 3", StreamDeck = true, PluginBundled = "26.11.26.0", InstalledVersion = new Version(26, 11, 26, 0) };
+                w.check.Mics = new List<string> { "Mikrofon (USB-Mikrofon)", "Mikrofon (Realtek Audio)" };
                 w.opts.Plugin = true;
                 var pages = new List<KeyValuePair<string, Action>>
                 {
@@ -294,7 +295,7 @@ namespace Kopfhoererpegel
                     new KeyValuePair<string, Action>("3-fortschritt", () => w.ProgressPreview()),
                     new KeyValuePair<string, Action>("4-fertig", () => w.DonePage(true)),
                     new KeyValuePair<string, Action>("5-installiert", () => w.MaintainPage()),
-                    new KeyValuePair<string, Action>("6-aendern", () => w.ChangePage()),
+                    new KeyValuePair<string, Action>("6-aendern", () => { w.opts.Room = w.check.Mics[0]; w.ChangePage(); }),
                     new KeyValuePair<string, Action>("7-entfernen", () => { w.check.Installed = true; w.RemovePage(); }),
                     new KeyValuePair<string, Action>("8-fehler", () => { w.lastError = L.F("failed_sub", L.T("step_check"), L.T("not_running")); w.FailedPage(); }),
                 };
@@ -420,6 +421,7 @@ namespace Kopfhoererpegel
             if (opts.Desktop) items.Add(L.T("opt_desktop"));
             if (opts.Autostart) items.Add(L.T("opt_auto"));
             if (opts.Tray) items.Add(L.T("opt_tray"));
+            if (opts.Room != null) items.Add(L.T("opt_room"));
             if (opts.Plugin) items.Add(L.T("opt_sd"));
             items.Add(L.T("opt_apps"));
             items.Add(L.T("opt_startapp"));
@@ -448,6 +450,29 @@ namespace Kopfhoererpegel
             add(L.T("opt_desktop"), null, () => opts.Desktop, v => opts.Desktop = v, true);
             add(L.T("opt_auto"), L.T("opt_auto_sub"), () => opts.Autostart, v => opts.Autostart = v, true);
             add(L.T("opt_tray"), L.T("opt_tray_sub"), () => opts.Tray, v => opts.Tray = v, true);
+            if (check.Mics.Count > 0 || opts.Room != null)
+            {
+                // Room level: switch, and under it the microphone (a click picks the next one).
+                var mics = check.Mics.ToList();
+                if (opts.Room != null && !mics.Contains(opts.Room)) mics.Add(opts.Room);
+                string chosen = opts.Room ?? mics[0];
+                var pick = new TextBlock { FontSize = 12.5, Foreground = Brush(Green), Margin = new Thickness(0, -4, 0, 8), Cursor = mics.Count > 1 ? Cursors.Hand : null };
+                Action show = () =>
+                {
+                    pick.Text = L.F("opt_room_mic", chosen) + (mics.Count > 1 ? "  ·  " + L.T("opt_room_next") : "");
+                    pick.Visibility = opts.Room != null ? Visibility.Visible : Visibility.Collapsed;
+                };
+                add(L.T("opt_room"), L.T("opt_room_sub"), () => opts.Room != null, v => { opts.Room = v ? chosen : null; show(); }, true);
+                if (mics.Count > 1)
+                    pick.MouseLeftButtonUp += (s, e) =>
+                    {
+                        chosen = mics[(mics.IndexOf(chosen) + 1) % mics.Count];
+                        if (opts.Room != null) opts.Room = chosen;
+                        show();
+                    };
+                show();
+                list.Children.Add(pick);
+            }
             if (!check.StreamDeck) add(L.T("opt_sd"), L.T("opt_sd_off"), () => false, v => { }, false);
             else if (check.PluginUpToDate) add(L.T("opt_sd"), L.F("opt_sd_have", check.PluginInstalled), () => true, v => { }, false);
             else if (check.PluginBundled != null) add(L.T("opt_sd"), L.T("opt_sd_sub"), () => opts.Plugin, v => opts.Plugin = v, true);
@@ -518,6 +543,7 @@ namespace Kopfhoererpegel
                 Desktop = File.Exists(SetupPaths.DesktopLink),
                 Autostart = SetupOps.AutostartOn(),
                 Tray = Journal.Has("tray"),
+                Room = check.Room,
                 Plugin = check.StreamDeck && !check.PluginUpToDate && check.PluginBundled != null && Journal.Has("plugin"),
             };
         }
@@ -589,6 +615,7 @@ namespace Kopfhoererpegel
             else if (SetupOps.AutostartOn()) steps.Add(new Step { Label = L.T("step_noauto"), Do = () => { SetupOps.SetAutostart(false); return null; } });
             if (o.Tray) steps.Add(new Step { Label = L.T("step_tray"), Do = () => { SetupOps.SetTray(true); return null; } });
             else if (kind == "change" && Journal.Has("tray")) steps.Add(new Step { Label = L.T("step_tray"), Do = () => { SetupOps.SetTray(false); return null; } });
+            if (o.Room != c.Room) steps.Add(new Step { Label = L.T("step_room"), Do = () => { SetupOps.SetRoom(o.Room); return null; } });
             bool plugin = o.Plugin && c.StreamDeck && !c.PluginUpToDate && c.PluginBundled != null;
             if (plugin) steps.Add(new Step { Label = L.T("step_sd"), Do = () => { SetupOps.InstallPlugin(); return null; } });
             steps.Add(new Step { Label = L.T("step_apps"), Do = () => { SetupOps.WriteUninstallEntry(); return null; } });
@@ -596,7 +623,7 @@ namespace Kopfhoererpegel
             steps.Add(new Step { Label = L.T("step_check"), Do = () => { if (!SetupOps.WaitUntilRunning(12000)) throw new Exception(L.T("not_running")); return null; } });
 
             SetupLog.Write("Setup " + kind + " " + SetupPaths.Format(SetupPaths.Version) + ": desktop=" + o.Desktop + " start=" + o.StartMenu
-                + " auto=" + o.Autostart + " tray=" + o.Tray + " plugin=" + plugin + " airpods=" + (c.AirPods ?? "-"));
+                + " auto=" + o.Autostart + " tray=" + o.Tray + " room=" + (o.Room != null) + " plugin=" + plugin + " airpods=" + (c.AirPods ?? "-"));
             RunSteps(kind == "update" ? L.F("update_to", SetupPaths.Format(SetupPaths.Version)) : L.T(kind == "install" ? "check_title" : kind), steps, ok =>
             {
                 if (ok) DonePage(plugin); else FailedPage();

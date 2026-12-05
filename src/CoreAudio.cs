@@ -127,9 +127,20 @@ namespace Kopfhoererpegel
         // All active playback endpoints (eRender = 0).
         public static List<Endpoint> ActiveRenderEndpoints(IMMDeviceEnumerator enumerator)
         {
+            return ActiveEndpoints(enumerator, 0);
+        }
+
+        // All active recording endpoints (eCapture = 1): microphones.
+        public static List<Endpoint> ActiveCaptureEndpoints(IMMDeviceEnumerator enumerator)
+        {
+            return ActiveEndpoints(enumerator, 1);
+        }
+
+        static List<Endpoint> ActiveEndpoints(IMMDeviceEnumerator enumerator, int dataFlow)
+        {
             var list = new List<Endpoint>();
             IMMDeviceCollection devices;
-            if (enumerator.EnumAudioEndpoints(0, DEVICE_STATE_ACTIVE, out devices) != 0) return list;
+            if (enumerator.EnumAudioEndpoints(dataFlow, DEVICE_STATE_ACTIVE, out devices) != 0) return list;
             try
             {
                 int count;

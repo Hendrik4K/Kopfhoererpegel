@@ -31,9 +31,11 @@ namespace Kopfhoererpegel
         public static int Main(string[] args)
         {
             if (args.Length == 2 && args[0] == "--probe") { Meter.Probe(args[1]); return 0; }
+            if (args.Length == 4 && args[0] == "--probe-raum") { Meter.ProbeRoom(args[1], double.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture), args[3]); return 0; }
             if (args.Length == 2 && args[0] == "--render-tray") { RenderTrayStates(args[1]); return 0; }
             if (args.Length == 2 && args[0] == "--render-icon") { Shots.SaveIcon(args[1]); return 0; }
             if ((args.Length == 3 || args.Length == 4) && args[0] == "--render-shots") { Shots.Render(args[1], args[2], args.Length == 4 ? args[3] : null); return 0; }
+            if (args.Length == 2 && args[0] == "--render-raum") { Shots.RenderRoom(args[1]); return 0; }
             if (args.Length == 2 && args[0] == "--render-setup") { SetupWindow.RenderPages(args[1]); return 0; }
             if (WantsSetup(args)) return RunSetup(args);
             using (var single = new Mutex(false, "Hendrik4K.Kopfhoererpegel"))
@@ -50,7 +52,12 @@ namespace Kopfhoererpegel
                 Forms.Application.ThreadException += (s, e) => Log(e.Exception);
                 app.DispatcherUnhandledException += (s, e) => { Log(e.Exception); e.Handled = true; };
                 AppDomain.CurrentDomain.UnhandledException += (s, e) => Log(e.ExceptionObject as Exception);
-                meter = new Meter { Calibration = LoadSetting("Kalibrierung", 106) };
+                meter = new Meter
+                {
+                    Calibration = LoadSetting("Kalibrierung", 106),
+                    RoomDevice = LoadText("Raum"),
+                    RoomCalibration = LoadSetting("RaumKalibrierung", Meter.DefaultRoomCalibration)
+                };
                 // Older autostart entries had no --autostart yet (without it Windows startup would show the start card).
                 if (AutostartOn()) SetAutostart(true);
                 if (!demo) meter.Start();
@@ -69,8 +76,13 @@ namespace Kopfhoererpegel
                 };
                 popup.AutostartOn = AutostartOn;
                 popup.SetAutostart = SetAutostart;
-                popup.GetCalibration = () => meter.Calibration;
-                popup.SetCalibration = v => { meter.Calibration = v; SaveSettings(); };
+                // In room mode the same buttons calibrate the microphone.
+                popup.GetCalibration = () => Current().Room ? meter.RoomCalibration : meter.Calibration;
+                popup.SetCalibration = v => { if (Current().Room) meter.RoomCalibration = v; else meter.Calibration = v; SaveSettings(); };
+                popup.ResetCalibration = () => Current().Room ? Meter.DefaultRoomCalibration : Popup.DefaultCalibration;
+                // Room level: the slider in the bubble changes the microphone calibration live, saved when let go.
+                popup.SetCalibrationLive = v => meter.RoomCalibration = v;
+                popup.CommitCalibration = SaveSettings;
 
                 // No tooltip text: the card is the tooltip.
                 tray = new Forms.NotifyIcon { Text = "", Visible = demo };
@@ -102,6 +114,7 @@ namespace Kopfhoererpegel
                 {
                     var r = Current();
                     var dt = timer.Interval.TotalSeconds;
+                    popup.SetRoom(r.Room);
                     AnimateTray(r);
                     var idle = !tray.Visible && !popup.IsVisible;
                     if (timer.Interval != (idle ? slow : fast)) timer.Interval = idle ? slow : fast;
@@ -487,13 +500,28 @@ namespace Kopfhoererpegel
             return fallback;
         }
 
+        static string LoadText(string name)
+        {
+            try
+            {
+                foreach (var line in File.ReadAllLines(SettingsFile))
+                    if (line.StartsWith(name + "=") && line.Length > name.Length + 1) return line.Substring(name.Length + 1).Trim();
+            }
+            catch { }
+            return null;
+        }
+
         static void SaveSettings()
         {
             try
             {
                 var inv = System.Globalization.CultureInfo.InvariantCulture;
                 Directory.CreateDirectory(DataDir);
-                File.WriteAllText(SettingsFile, "Kalibrierung=" + meter.Calibration.ToString(inv) + "\r\n");
+                var text = "Kalibrierung=" + meter.Calibration.ToString(inv) + "\r\n";
+                if (meter.RoomDevice != null) text += "Raum=" + meter.RoomDevice + "\r\n";
+                if (meter.RoomDevice != null || meter.RoomCalibration != Meter.DefaultRoomCalibration)
+                    text += "RaumKalibrierung=" + meter.RoomCalibration.ToString(inv) + "\r\n";
+                File.WriteAllText(SettingsFile, text);
             }
             catch { }
         }
