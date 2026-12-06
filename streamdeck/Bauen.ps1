@@ -11,9 +11,9 @@ $exe = Join-Path $plugin 'kopfhoererpegel-streamdeck.exe'
 $fw = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
 $refs = 'System.dll', 'System.Core.dll', 'System.Drawing.dll', 'System.Web.Extensions.dll' |
         ForEach-Object { '/reference:' + (Join-Path $fw $_) }
-# Same measurement as the tray app: Meter.cs + CoreAudio.cs from ..\src
+# Same measurement and settings file as the tray app: Meter.cs, CoreAudio.cs and Settings.cs from ..\src
 $sources = @((Get-ChildItem -LiteralPath "$root\src" -Filter '*.cs').FullName) +
-           (Join-Path $root '..\src\Meter.cs'), (Join-Path $root '..\src\CoreAudio.cs')
+           (Join-Path $root '..\src\Meter.cs'), (Join-Path $root '..\src\CoreAudio.cs'), (Join-Path $root '..\src\Settings.cs')
 
 if ($Installieren) {
     # The running plugin locks its exe.

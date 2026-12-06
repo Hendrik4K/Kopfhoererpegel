@@ -30,8 +30,7 @@ namespace Kopfhoererpegel
         static readonly FontFamily DisplayFont = new FontFamily("Segoe UI Variable Display, Segoe UI");
 
         public const double LoudFrom = 80, VeryLoudFrom = 90;
-        const double DefaultCorner = 49;
-        double corner = DefaultCorner;  // corner radius in DIPs (49 = the user's choice from the Feintuning round)
+        const double Corner = 49;  // corner radius in DIPs (the user's choice from the Feintuning round)
 
         readonly Border rim = new Border();
         public const double ScaleMin = 20, ScaleMax = 110;
@@ -206,7 +205,7 @@ namespace Kopfhoererpegel
             rim.BorderBrush = new SolidColorBrush(Color.FromArgb(0x38, 0xFF, 0xFF, 0xFF));
             card.Children.Add(rim);
             card.Children.Add(viewport);
-            card.SizeChanged += delegate { SetCorner(corner); KeepBackdrop(); };
+            card.SizeChanged += delegate { SetCorner(); KeepBackdrop(); };
             card.VerticalAlignment = VerticalAlignment.Bottom;
             // The window is as tall as the tallest view; the transparent part above the card lets clicks through.
             var host = new Grid();
@@ -232,12 +231,16 @@ namespace Kopfhoererpegel
         }
 
         // Never rounder than half the card height (a full pill).
-        public void SetCorner(double radius)
+        // One clip geometry, updated in place (the card resizes every frame while its height animates).
+        readonly RectangleGeometry cardClip = new RectangleGeometry();
+
+        void SetCorner()
         {
-            corner = radius;
-            var r = Math.Min(radius, card.ActualHeight / 2);
+            var r = Math.Min(Corner, card.ActualHeight / 2);
             rim.CornerRadius = new CornerRadius(r);
-            card.Clip = new RectangleGeometry(new Rect(0, 0, card.ActualWidth, card.ActualHeight), r, r);
+            cardClip.Rect = new Rect(0, 0, card.ActualWidth, card.ActualHeight);
+            cardClip.RadiusX = cardClip.RadiusY = r;
+            if (card.Clip != cardClip) card.Clip = cardClip;
         }
 
         const double BlurRadius = 36;
@@ -323,9 +326,10 @@ namespace Kopfhoererpegel
         double bangNow;
         int numberShown = -1;
 
-        // Called 30x per second, also while the card is hidden, so it knows how long the music has been quiet.
+        // One frame of the visible card (Animate, Shots).
         public void Observe(Reading r) { Observe(r, 1 / 30.0); }
 
+        // Called every tick, also while the card is hidden, so it knows how long the music has been quiet.
         // dt: seconds since the last call (the app ticks slower while nothing is shown).
         public void Observe(Reading r, double dt)
         {
@@ -564,7 +568,6 @@ namespace Kopfhoererpegel
         readonly StackPanel calibOptions = new StackPanel { Orientation = Orientation.Horizontal };
         readonly Border optionsWrap = new Border(), bubble = new Border();
         readonly ScaleTransform bubbleScale = new ScaleTransform();
-        TextBlock calibLabel;
         Path calibChevron;
         bool calibHover;
         readonly RotateTransform chevronTurn = new RotateTransform();
@@ -621,7 +624,6 @@ namespace Kopfhoererpegel
             calib.MouseLeftButtonUp += delegate { Unfold(expandTarget < 0.5); };
             calib.MouseEnter += delegate { calibHover = true; RefreshSettings(); };
             calib.MouseLeave += delegate { calibHover = false; RefreshSettings(); };
-            calibLabel = (TextBlock)calib.Children[0];
             calibChevron = chevron;
             calibRow = calib;
 
@@ -638,7 +640,7 @@ namespace Kopfhoererpegel
             calibOptions.Children.Add(reset);
             var explain = explainText = new TextBlock
             {
-                Text = "Der Pegel wird aus dem Ton berechnet, nicht im Ohr gemessen. Zeigt die Karte mehr oder weniger als dein iPhone, gleichst du das hier Schritt für Schritt an.",
+                Text = HeadphoneExplain,
                 FontSize = 13, Foreground = Brush(Color.FromRgb(0xC8, 0xC8, 0xC8)), TextWrapping = TextWrapping.Wrap, LineHeight = 18
             };
             var inner = new StackPanel();
@@ -899,9 +901,10 @@ namespace Kopfhoererpegel
             int open = name.IndexOf(" (");
             if (open < 0 || !name.EndsWith(")")) return name;
             string outer = name.Substring(0, open), inner = name.Substring(open + 2, name.Length - open - 3);
-            var generic = new[] { "Mikrofon", "Microphone", "Mikrofonarray", "Microphone Array", "Headset", "Line", "Line In", "Eingang", "Input" };
-            return generic.Any(w => w.Equals(outer, StringComparison.OrdinalIgnoreCase)) ? inner : outer;
+            return GenericMicNames.Any(w => w.Equals(outer, StringComparison.OrdinalIgnoreCase)) ? inner : outer;
         }
+
+        static readonly string[] GenericMicNames = { "Mikrofon", "Microphone", "Mikrofonarray", "Microphone Array", "Headset", "Line", "Line In", "Eingang", "Input" };
 
         static bool IsMic(string name, string setting)
         {
@@ -1016,7 +1019,7 @@ namespace Kopfhoererpegel
             calibOptions.Visibility = room ? Visibility.Collapsed : Visibility.Visible;
             roomPanel.Visibility = room ? Visibility.Visible : Visibility.Collapsed;
             // Room: "Kalibrierung" moves up to the height of "Beenden" (with AirPods it stays above "Mit Windows starten").
-            ((FrameworkElement)calibRow).Margin = new Thickness(1, 0, 0, room ? RoomCalibLift : 0);
+            calibRow.Margin = new Thickness(1, 0, 0, room ? RoomCalibLift : 0);
             MeasureBubble();
         }
 
@@ -1137,12 +1140,14 @@ namespace Kopfhoererpegel
                 bool ok = true;
                 try { install(); } catch { ok = false; }
                 // On success the setup stops this app shortly; until then the line keeps saying "Lade Update …".
-                if (!ok) Dispatcher.BeginInvoke(new Action(() => SetUpdateState(UpdateState.InstallFailed, v)));
+                // Still here after 90 s: the setup did not get that far, so the line offers the update again.
+                if (ok) System.Threading.Thread.Sleep(90000);
+                Dispatcher.BeginInvoke(new Action(() => { if (updateState == UpdateState.Installing) SetUpdateState(UpdateState.InstallFailed, v); }));
             }) { IsBackground = true }.Start();
         }
 
         bool autostartHover;
-        public void HoverAutostart(bool on) { autostartHover = on; RefreshSettings(); }
+        void HoverAutostart(bool on) { autostartHover = on; RefreshSettings(); }
 
         public void RefreshSettings()
         {

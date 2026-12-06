@@ -20,8 +20,7 @@ namespace Kopfhoererpegel
         static Meter meter;
         static bool demo;
         static DateTime outsideSince = DateTime.MaxValue;
-        static readonly string DataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Kopfhoererpegel");
-        static string SettingsFile { get { return Path.Combine(DataDir, "einstellungen.txt"); } }
+        static readonly string DataDir = Settings.Dir;
         const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
         // --probe <file>: endpoint + level check without UI. --render-tray <dir>: tray icon states as PNG.
@@ -38,11 +37,11 @@ namespace Kopfhoererpegel
             if (args.Length == 2 && args[0] == "--render-raum") { Shots.RenderRoom(args[1]); return 0; }
             if (args.Length == 2 && args[0] == "--render-setup") { SetupWindow.RenderPages(args[1]); return 0; }
             if (WantsSetup(args)) return RunSetup(args);
-            using (var single = new Mutex(false, "Hendrik4K.Kopfhoererpegel"))
+            using (var single = new Mutex(false, SetupPaths.MutexName))
             {
                 // After "Neu starten" the new instance waits until the old one has let go.
                 // A second start only asks the running app to show its card (so a start never looks like nothing happened).
-                var wake = new EventWaitHandle(false, EventResetMode.AutoReset, "Hendrik4K.Kopfhoererpegel.Zeigen");
+                var wake = new EventWaitHandle(false, EventResetMode.AutoReset, SetupPaths.ShowEvent);
                 try { if (!single.WaitOne(args.Contains("--restart") ? 10000 : 0)) { wake.Set(); return 0; } }
                 catch (AbandonedMutexException) { }
                 demo = args.Contains("--demo");
@@ -52,12 +51,8 @@ namespace Kopfhoererpegel
                 Forms.Application.ThreadException += (s, e) => Log(e.Exception);
                 app.DispatcherUnhandledException += (s, e) => { Log(e.Exception); e.Handled = true; };
                 AppDomain.CurrentDomain.UnhandledException += (s, e) => Log(e.ExceptionObject as Exception);
-                meter = new Meter
-                {
-                    Calibration = LoadSetting("Kalibrierung", 106),
-                    RoomDevice = LoadText("Raum"),
-                    RoomCalibration = LoadSetting("RaumKalibrierung", Meter.DefaultRoomCalibration)
-                };
+                meter = new Meter();
+                Settings.Load().ApplyTo(meter);
                 // Older autostart entries had no --autostart yet (without it Windows startup would show the start card).
                 if (AutostartOn()) SetAutostart(true);
                 if (!demo) meter.Start();
@@ -109,8 +104,8 @@ namespace Kopfhoererpegel
                 };
                 AnimateTray(Current());
 
-                // 30 fps: bar animation, tray state, hover check. Texts 4x per second.
-                // Without AirPods (no icon, no card) nothing moves: then 4 checks per second are enough.
+                // 30 fps: bar animation, texts, tray state, hover check. The room readout 4x per second.
+                // With the card closed and nothing playing (no AirPods, or paused) nothing moves: then 4 checks per second are enough.
                 int frame = 0;
                 var fast = TimeSpan.FromMilliseconds(33);
                 var slow = TimeSpan.FromMilliseconds(250);
@@ -121,7 +116,7 @@ namespace Kopfhoererpegel
                     var dt = timer.Interval.TotalSeconds;
                     popup.SetRoom(r.Room);
                     AnimateTray(r);
-                    var idle = !tray.Visible && !popup.IsVisible;
+                    var idle = !popup.IsVisible && (!tray.Visible || double.IsNaN(r.Level)) && trayBeat < 0.02;
                     if (timer.Interval != (idle ? slow : fast)) timer.Interval = idle ? slow : fast;
                     // While hidden the card still counts how long the music has been quiet.
                     if (!popup.IsVisible) { popup.Observe(r, dt); return; }
@@ -493,42 +488,10 @@ namespace Kopfhoererpegel
 
         // ---- settings ----
 
-        static double LoadSetting(string name, double fallback)
-        {
-            try
-            {
-                foreach (var line in File.ReadAllLines(SettingsFile))
-                    if (line.StartsWith(name + "="))
-                        return double.Parse(line.Substring(name.Length + 1), System.Globalization.CultureInfo.InvariantCulture);
-            }
-            catch { }
-            return fallback;
-        }
-
-        static string LoadText(string name)
-        {
-            try
-            {
-                foreach (var line in File.ReadAllLines(SettingsFile))
-                    if (line.StartsWith(name + "=") && line.Length > name.Length + 1) return line.Substring(name.Length + 1).Trim();
-            }
-            catch { }
-            return null;
-        }
-
         static void SaveSettings()
         {
-            try
-            {
-                var inv = System.Globalization.CultureInfo.InvariantCulture;
-                Directory.CreateDirectory(DataDir);
-                var text = "Kalibrierung=" + meter.Calibration.ToString(inv) + "\r\n";
-                if (meter.RoomDevice != null) text += "Raum=" + meter.RoomDevice + "\r\n";
-                if (meter.RoomDevice != null || meter.RoomCalibration != Meter.DefaultRoomCalibration)
-                    text += "RaumKalibrierung=" + meter.RoomCalibration.ToString(inv) + "\r\n";
-                File.WriteAllText(SettingsFile, text);
-            }
-            catch { }
+            try { Settings.From(meter).Save(); }
+            catch (Exception e) { Log(e); }
         }
 
         static bool AutostartOn()

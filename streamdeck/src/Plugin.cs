@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net.WebSockets;
@@ -17,8 +16,7 @@ namespace Kopfhoererpegel
     // Stream Deck starts it as: <exe> -port N -pluginUUID X -registerEvent registerPlugin -info {...}
     static class Plugin
     {
-        static readonly string DataDir = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Kopfhoererpegel");
+        static readonly string DataDir = Settings.Dir;
 
         static ClientWebSocket socket;
         static readonly object sendGate = new object();
@@ -150,29 +148,18 @@ namespace Kopfhoererpegel
 
         // Same file the tray app writes, so a calibration done there also applies to the key. With room level switched
         // on there (Raum=<microphone>), the key shows the room level too whenever no AirPods are connected.
+        // Read again only when the file changed (checked every 2 s).
+        static DateTime settingsTime;
+        static Meter settingsFor;
+
         static void LoadSettings(Meter m)
         {
-            double calibration = 106, roomCalibration = Meter.DefaultRoomCalibration;
-            string room = null;
-            try
-            {
-                foreach (var line in File.ReadAllLines(Path.Combine(DataDir, "einstellungen.txt")))
-                {
-                    if (line.StartsWith("Kalibrierung=")) Number(line, ref calibration);
-                    else if (line.StartsWith("RaumKalibrierung=")) Number(line, ref roomCalibration);
-                    else if (line.StartsWith("Raum=") && line.Length > 5) room = line.Substring(5).Trim();
-                }
-            }
-            catch { }
-            m.Calibration = calibration;
-            m.RoomCalibration = roomCalibration;
-            m.RoomDevice = string.IsNullOrEmpty(room) ? null : room;
-        }
-
-        static void Number(string line, ref double value)
-        {
-            double v;
-            if (double.TryParse(line.Substring(line.IndexOf('=') + 1), NumberStyles.Float, CultureInfo.InvariantCulture, out v)) value = v;
+            DateTime time;
+            try { time = File.GetLastWriteTimeUtc(Settings.FilePath); } catch { time = DateTime.MinValue; }
+            if (m == settingsFor && time == settingsTime) return;
+            settingsFor = m;
+            settingsTime = time;
+            Settings.Load().ApplyTo(m);
         }
 
         // 8 frames per second (= the meter's 125 ms blocks); only changed images are sent.
@@ -187,7 +174,7 @@ namespace Kopfhoererpegel
                     Meter m;
                     List<KeyValuePair<string, Key>> visible;
                     lock (keys) { m = meter; visible = keys.ToList(); }
-                    if (m == null || visible.Count == 0) continue;
+                    if (m == null || visible.Count == 0) { Thread.Sleep(375); continue; }  // no key on screen: check 2x per second
                     if (++frame % 16 == 0) LoadSettings(m);   // every 2 s: calibration, room microphone
                     zustand.Update(m.Current);
                     zustand.Blink = frame / 4 % 2 == 0;  // "Sehr laut": the key flashes red twice a second

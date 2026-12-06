@@ -171,7 +171,6 @@ namespace Kopfhoererpegel
                 BorderThickness = new Thickness(1), Opacity = active ? 1 : 0.45, Cursor = Cursors.Hand,
                 ToolTip = L.T(en ? "lang_en" : "lang_de")
             };
-            b.Clip = null;
             canvas.Clip = new RectangleGeometry(new Rect(0, 0, 24, 16), 2.5, 2.5);
             b.MouseEnter += delegate { if (!active) b.Opacity = 0.8; };
             b.MouseLeave += delegate { if (!active) b.Opacity = 0.45; };
@@ -341,7 +340,9 @@ namespace Kopfhoererpegel
             ShowPage(Working(L.T("working")), null);
             var t = new Thread(() =>
             {
-                var c = SetupCheck.Run();
+                SetupCheck c;
+                try { c = SetupCheck.Run(); }
+                catch (Exception e) { SetupLog.Write("Check failed: " + e); c = new SetupCheck(); }
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
                     check = c;
@@ -382,7 +383,7 @@ namespace Kopfhoererpegel
             foreach (var row in CheckRows()) p.Children.Add(row);
 
             var area = new Border { ClipToBounds = true, Margin = new Thickness(0, 16, 0, 0) };
-            area.Child = customize ? Toggles(false) : HappenList();
+            area.Child = customize ? Toggles() : HappenList();
             p.Children.Add(area);
 
             // Forward on the right, "Anpassen"/"Zurück" on the left; "Ohne Installation starten" only on the first page.
@@ -394,7 +395,6 @@ namespace Kopfhoererpegel
             {
                 var stack = new StackPanel { Margin = new Thickness(0, 20, 0, 0) };
                 var link = Link(L.T("portable"), RunPortable, new Thickness(4, 0, 0, 12));
-                link.HorizontalAlignment = HorizontalAlignment.Left;
                 stack.Children.Add(link);
                 ((FrameworkElement)bar).Margin = new Thickness(0);
                 stack.Children.Add(bar);
@@ -439,7 +439,7 @@ namespace Kopfhoererpegel
         }
 
         // Switches for every point. changing = the maintenance "Ändern" page (shows the current state).
-        UIElement Toggles(bool changing)
+        UIElement Toggles()
         {
             var p = new Border { Background = Brush(Raised), CornerRadius = new CornerRadius(16), Padding = new Thickness(16, 4, 16, 4) };
             var list = new StackPanel();
@@ -555,7 +555,7 @@ namespace Kopfhoererpegel
         {
             var p = new StackPanel { Width = ContentWidth };
             p.Children.Add(Heading(L.T("change_title")));
-            p.Children.Add(Toggles(true));
+            p.Children.Add(Toggles());
             ShowPage(Page(p, Bar(Button(L.T("back"), "plain", MaintainPage), Button(L.T("apply"), "primary", () => RunInstall("change")))), ChangePage);
         }
 
@@ -602,12 +602,13 @@ namespace Kopfhoererpegel
             var o = opts.Clone();
             var c = check;
             var steps = new List<Step>();
-            if (SetupOps.AppRunning) steps.Add(new Step { Label = L.T("step_stop"), Do = () => { SetupOps.StopApp(); return null; } });
+            bool wasRunning = SetupOps.AppRunning;
+            if (wasRunning) steps.Add(new Step { Label = L.T("step_stop"), Do = () => { SetupOps.StopApp(); return null; } });
             if (kind != "change") steps.Add(new Step { Label = L.T("step_copy"), Do = () => { SetupOps.CopySelf(); return null; } });
             // Shortcuts: on = (re)create; off = only remove ours, and only when the user switched it off here.
             Func<string, bool, bool, Func<string>> link = (file, on, wasOn) => () =>
             {
-                if (on) { SetupOps.SetLink(file, true); return null; }
+                if (on) { SetupOps.SetLink(file); return null; }
                 if (wasOn && SetupOps.PointsToInstalled(file)) File.Delete(file);
                 return null;
             };
@@ -629,7 +630,11 @@ namespace Kopfhoererpegel
                 + " auto=" + o.Autostart + " tray=" + o.Tray + " room=" + (o.Room != null) + " plugin=" + plugin + " airpods=" + (c.AirPods ?? "-"));
             RunSteps(kind == "update" ? L.F("update_to", SetupPaths.Format(SetupPaths.Version)) : L.T(kind == "install" ? "check_title" : kind), steps, ok =>
             {
-                if (ok) DonePage(plugin); else FailedPage();
+                if (ok) { DonePage(plugin); return; }
+                // A failed update must not leave the user without the app: start the copy that is there again.
+                if (wasRunning && !SetupOps.AppRunning && File.Exists(SetupPaths.InstalledExe))
+                    try { SetupOps.StartApp(); } catch (Exception e) { SetupLog.Write("Restart after failure: " + e.Message); }
+                FailedPage();
             });
         }
 
@@ -795,7 +800,7 @@ namespace Kopfhoererpegel
             body.AppendLine("```");
             string text = body.ToString();
             if (text.Length > 5500) text = text.Substring(0, 5500) + "\n…\n```";
-            string url = "https://github.com/" + SetupPaths.Repo + "/issues/new?title=" + Uri.EscapeDataString(L.En ? "Setup: " : "Setup: ")
+            string url = "https://github.com/" + SetupPaths.Repo + "/issues/new?title=" + Uri.EscapeDataString("Setup: ")
                 + "&body=" + Uri.EscapeDataString(text);
             try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
         }
@@ -872,7 +877,9 @@ namespace Kopfhoererpegel
                 };
                 var rot = new RotateTransform();
                 arc.RenderTransform = rot;
-                rot.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(0, 360, TimeSpan.FromMilliseconds(900)) { RepeatBehavior = RepeatBehavior.Forever });
+                // Turns only while it is on screen: a replaced spinner would otherwise keep the window redrawing.
+                arc.Loaded += delegate { rot.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(0, 360, TimeSpan.FromMilliseconds(900)) { RepeatBehavior = RepeatBehavior.Forever }); };
+                arc.Unloaded += delegate { rot.BeginAnimation(RotateTransform.AngleProperty, null); };
                 g.Children.Add(arc);
                 return g;
             }
@@ -1007,12 +1014,12 @@ namespace Kopfhoererpegel
             try { Process.Start(new ProcessStartInfo("explorer.exe", "\"" + SetupPaths.InstallDir + "\"") { UseShellExecute = true }); } catch { }
         }
 
-        static FrameworkElement Link(string text, Action click, Thickness margin, bool center = false)
+        static FrameworkElement Link(string text, Action click, Thickness margin)
         {
             var t = new TextBlock
             {
                 Text = text, FontSize = 13.5, Foreground = Brush(Muted), Margin = margin, Cursor = Cursors.Hand,
-                HorizontalAlignment = center ? HorizontalAlignment.Center : HorizontalAlignment.Left, Background = Brushes.Transparent
+                HorizontalAlignment = HorizontalAlignment.Left, Background = Brushes.Transparent
             };
             t.MouseEnter += delegate { t.Foreground = Brushes.White; t.TextDecorations = TextDecorations.Underline; };
             t.MouseLeave += delegate { t.Foreground = Brush(Muted); t.TextDecorations = null; };

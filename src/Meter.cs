@@ -133,10 +133,11 @@ namespace Kopfhoererpegel
                     catch { }
                 }
 
-                foreach (var c in captures.Values.ToList())
-                {
-                    if (!c.Drain()) { c.Dispose(); captures.Remove(c.Id); }
-                }
+                // Usually one pair of AirPods: no list copy unless one of them is gone.
+                List<Capture> lost = null;
+                foreach (var c in captures.Values)
+                    if (!c.Drain()) (lost = lost ?? new List<Capture>()).Add(c);
+                if (lost != null) foreach (var c in lost) { c.Dispose(); captures.Remove(c.Id); }
                 if (room != null && !room.Drain()) { room.Dispose(); room = null; }
 
                 if (DateTime.Now >= nextTick)
@@ -332,7 +333,6 @@ namespace Kopfhoererpegel
             }
         }
 
-        // --probe <file>: lists the endpoints and records 4 s of levels (for checking without the UI).
         // Name of the connected AirPods ("AirPods Pro 3"), or null. Used by the setup check.
         public static string ConnectedAirPods()
         {
@@ -341,8 +341,11 @@ namespace Kopfhoererpegel
             {
                 try
                 {
-                    var e = CoreAudio.ActiveRenderEndpoints(CoreAudio.CreateEnumerator()).FirstOrDefault(IsAirPods);
-                    if (e != null) name = ShortName(e);
+                    foreach (var e in CoreAudio.ActiveRenderEndpoints(CoreAudio.CreateEnumerator()))
+                    {
+                        if (name == null && IsAirPods(e)) name = ShortName(e);
+                        Marshal.ReleaseComObject(e.Device);
+                    }
                 }
                 catch { }
             });
@@ -402,6 +405,7 @@ namespace Kopfhoererpegel
             System.IO.File.WriteAllText(file, sb.ToString(), Encoding.UTF8);
         }
 
+        // --probe <file>: lists the endpoints and records 4 s of levels (for checking without the UI).
         public static void Probe(string file)
         {
             var sb = new StringBuilder();

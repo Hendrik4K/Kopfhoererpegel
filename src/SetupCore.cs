@@ -18,6 +18,9 @@ namespace Kopfhoererpegel
     //   --app          run the app from anywhere ("Ohne Installation starten", tests)
     //   --setup        setup on its maintenance page (Apps "Change")
     //   --uninstall    setup on its remove page (Apps "Uninstall")
+    //   --quiet        setup without a window: install, update or repair (the app's update line uses it)
+    //   --from-temp    the setup runs from a temp copy and deletes it when done
+    //   --autostart, --restart, --show, --demo   app switches (see Program.Main)
     static class SetupPaths
     {
         public const string AppName = "Kopfhoererpegel";
@@ -178,8 +181,12 @@ namespace Kopfhoererpegel
 
     static class SetupLog
     {
+        // Set once "Einstellungen auch löschen" removed the data folder: writing would create it again.
+        public static bool Off;
+
         public static void Write(string text)
         {
+            if (Off) return;
             try
             {
                 Directory.CreateDirectory(SetupPaths.DataDir);
@@ -260,16 +267,11 @@ namespace Kopfhoererpegel
                 if (last != null) throw last;
             }
             DeleteFile(SetupPaths.InstalledExe + ":Zone.Identifier");   // like Unblock-File
-            if (!Journal.Read().Any(e => e[0] == "file")) Journal.Add("file", SetupPaths.InstalledExe);
+            if (!Journal.Has("file")) Journal.Add("file", SetupPaths.InstalledExe);
         }
 
-        public static void SetLink(string link, bool on)
+        public static void SetLink(string link)
         {
-            if (!on)
-            {
-                if (File.Exists(link)) File.Delete(link);
-                return;
-            }
             Type t = Type.GetTypeFromProgID("WScript.Shell");
             object shell = Activator.CreateInstance(t);
             try
@@ -445,29 +447,16 @@ namespace Kopfhoererpegel
             if (!Journal.Has("regkey")) Journal.Add("regkey", @"HKCU\" + SetupPaths.UninstallKey);
         }
 
-        static string SettingsFile { get { return Path.Combine(SetupPaths.DataDir, "einstellungen.txt"); } }
-
         // Microphone for the room level ("Raum=" in einstellungen.txt), or null.
-        public static string RoomSetting()
-        {
-            try
-            {
-                if (!File.Exists(SettingsFile)) return null;
-                foreach (var line in File.ReadAllLines(SettingsFile))
-                    if (line.StartsWith("Raum=") && line.Length > 5) return line.Substring(5).Trim();
-            }
-            catch { }
-            return null;
-        }
+        public static string RoomSetting() { return Settings.Load().Room; }
 
         // Sets or removes "Raum=". The app is stopped at this point, so it does not overwrite the file.
         // The room calibration stays, so switching back on keeps it.
         public static void SetRoom(string mic)
         {
-            Directory.CreateDirectory(SetupPaths.DataDir);
-            var lines = File.Exists(SettingsFile) ? File.ReadAllLines(SettingsFile).Where(l => !l.StartsWith("Raum=")).ToList() : new List<string>();
-            if (mic != null) lines.Add("Raum=" + mic);
-            File.WriteAllLines(SettingsFile, lines);
+            var s = Settings.Load();
+            s.Room = mic;
+            s.Save();
         }
 
         public static void StartApp()
@@ -567,7 +556,7 @@ namespace Kopfhoererpegel
         public static void RemoveData(bool settingsToo)
         {
             if (!Directory.Exists(SetupPaths.DataDir)) return;
-            if (settingsToo) { Directory.Delete(SetupPaths.DataDir, true); return; }
+            if (settingsToo) { SetupLog.Off = true; Directory.Delete(SetupPaths.DataDir, true); return; }
             foreach (var f in new[] { SetupPaths.JournalFile, SetupPaths.TrayMarker })
                 if (File.Exists(f)) File.Delete(f);
         }
@@ -668,7 +657,6 @@ namespace Kopfhoererpegel
             { "step_data", new[] { "Einstellungen löschen", "Deleting settings" } },
             { "step_tidy", new[] { "Aufräumen", "Tidying up" } },
             { "working", new[] { "Einen Moment …", "One moment …" } },
-            { "up", new[] { "Läuft.", "Up and running." } },
             { "up_ver", new[] { "Version {0} läuft.", "Version {0} is up and running." } },
             { "open_folder", new[] { "Ordner öffnen", "Open folder" } },
             { "done_airpods", new[] { "Fahr mit der Maus über das Ohr in der Taskleiste, dann siehst du den Pegel.", "Hover over the ear in the taskbar to see the level." } },
@@ -704,7 +692,6 @@ namespace Kopfhoererpegel
             { "removed_later", new[] { "Ein paar Dateien werden beim nächsten Neustart gelöscht.", "A few files will be deleted at the next restart." } },
             { "removed_kept", new[] { "Deine Einstellungen bleiben für später erhalten.", "Your settings are kept for later." } },
             { "skipped", new[] { "übersprungen", "skipped" } },
-            { "already", new[] { "schon da", "already there" } },
             { "version", new[] { "Version {0}", "Version {0}" } },
             { "lang_de", new[] { "Deutsch", "Deutsch" } },
             { "lang_en", new[] { "English", "English" } },
