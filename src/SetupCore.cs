@@ -160,10 +160,16 @@ namespace Kopfhoererpegel
     // Every change goes into journal.log (kind, place, old value), so "Entfernen" knows what it set up.
     static class Journal
     {
+        // Each change is noted once: updates and repairs set the same things again and must not grow the file.
+        // Older journals with repeated lines get tidied on the next write; the order (first "reg" = value before install) stays.
         public static void Add(params string[] fields)
         {
             Directory.CreateDirectory(SetupPaths.DataDir);
-            File.AppendAllText(SetupPaths.JournalFile, string.Join("\t", fields.Select(f => (f ?? "-").Replace('\t', ' '))) + "\r\n", Encoding.UTF8);
+            string line = string.Join("\t", fields.Select(f => (f ?? "-").Replace('\t', ' ')));
+            var lines = File.Exists(SetupPaths.JournalFile) ? File.ReadAllLines(SetupPaths.JournalFile, Encoding.UTF8).Where(l => l.Length > 0).ToList() : new List<string>();
+            var keep = lines.Distinct().ToList();
+            if (!keep.Contains(line)) keep.Add(line);
+            if (!lines.SequenceEqual(keep)) File.WriteAllLines(SetupPaths.JournalFile, keep, Encoding.UTF8);
         }
 
         public static List<string[]> Read()

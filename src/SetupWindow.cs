@@ -547,7 +547,8 @@ namespace Kopfhoererpegel
                 Autostart = SetupOps.AutostartOn(),
                 Tray = Journal.Has("tray"),
                 Room = check.Room,
-                Plugin = check.StreamDeck && !check.PluginUpToDate && check.PluginBundled != null && Journal.Has("plugin"),
+                // Any older copy of our plugin gets the new version, also one installed by double-click before the setup existed.
+                Plugin = check.StreamDeck && check.PluginInstalled != null && !check.PluginUpToDate && check.PluginBundled != null,
             };
         }
 
