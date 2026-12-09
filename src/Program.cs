@@ -19,7 +19,13 @@ namespace Kopfhoererpegel
         static Popup popup;
         static Meter meter;
         static bool demo;
-        static DateTime outsideSince = DateTime.MaxValue;
+        static double outsideSince = double.NaN;  // Clock() when the mouse left icon and card, NaN while it is on one of them
+        static bool buttonWasDown;
+
+        // Seconds since the start, from a clock that never jumps (the time of day can be set back by a time sync,
+        // and then a card that waits for "300 ms later" would wait that much longer).
+        static readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+        static double Clock() { return clock.Elapsed.TotalSeconds; }
         static readonly string DataDir = Settings.Dir;
         const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
@@ -86,7 +92,7 @@ namespace Kopfhoererpegel
 
                 // No tooltip text: the card is the tooltip.
                 tray = new Forms.NotifyIcon { Text = "", Visible = demo };
-                tray.MouseMove += delegate { if (!popup.IsVisible || popup.FadingOut) Open(); outsideSince = DateTime.MaxValue; };
+                tray.MouseMove += delegate { if (!popup.IsVisible || popup.FadingOut) Open(); outsideSince = double.NaN; };
                 tray.MouseClick += (s, e) =>
                 {
                     if (e.Button == Forms.MouseButtons.Right)
@@ -119,14 +125,22 @@ namespace Kopfhoererpegel
                     var idle = !popup.IsVisible && (!tray.Visible || double.IsNaN(r.Level)) && trayBeat < 0.02;
                     if (timer.Interval != (idle ? slow : fast)) timer.Interval = idle ? slow : fast;
                     // While hidden the card still counts how long the music has been quiet.
-                    if (!popup.IsVisible) { popup.Observe(r, dt); return; }
+                    // A button already held when the card appears is no click on something else.
+                    if (!popup.IsVisible) { popup.Observe(r, dt); buttonWasDown = MouseButtonDown(); return; }
                     popup.Animate(r);
                     if (frame++ % 8 == 0) popup.Render(r);
-                    if (popup.Pinned || popup.FadingOut || DateTime.Now < noticeUntil) return;
+                    var onCard = CursorOnIcon() || popup.CursorOnCard();
+                    // A pinned card (left click on the ear) goes with a click anywhere else, like the flyouts of Windows.
+                    // Before, only a second click on the ear closed it, and a click meant to close it pinned it instead.
+                    var down = MouseButtonDown();
+                    var clickedAway = down && !buttonWasDown && !onCard;
+                    buttonWasDown = down;
+                    if (popup.Pinned && clickedAway && !popup.FadingOut) { popup.FadeOut(); return; }
+                    if (popup.Pinned || popup.FadingOut || Clock() < noticeUntil) return;
                     // The card stays while the mouse is on the icon or on the card, and goes a moment after it left both.
-                    if (CursorOnIcon() || popup.CursorOnCard()) outsideSince = DateTime.MaxValue;
-                    else if (outsideSince == DateTime.MaxValue) outsideSince = DateTime.Now;
-                    else if ((DateTime.Now - outsideSince).TotalMilliseconds > (popup.SettingsShown ? 500 : 300)) popup.FadeOut();
+                    if (onCard) outsideSince = double.NaN;
+                    else if (double.IsNaN(outsideSince)) outsideSince = Clock();
+                    else if (Clock() - outsideSince > (popup.SettingsShown ? 0.5 : 0.3)) popup.FadeOut();
                 };
                 timer.Start();
                 if (args.Contains("--show")) app.Dispatcher.BeginInvoke(new Action(() => { Open(); popup.Pinned = true; }));
@@ -199,7 +213,7 @@ namespace Kopfhoererpegel
             finally { opening = false; }
         }
 
-        static DateTime noticeUntil = DateTime.MinValue;
+        static double noticeUntil = double.NegativeInfinity;  // Clock()
 
         // The card for 4 seconds: with AirPods above the ear as usual, without them bottom right with
         // "Kopfhörerpegel läuft · Nicht verbunden" (the ear itself stays hidden until they connect).
@@ -208,8 +222,8 @@ namespace Kopfhoererpegel
             if (popup.IsVisible && !popup.FadingOut) return;
             popup.ShowView(false, true);
             popup.ShowRunning(true);
-            noticeUntil = DateTime.Now.AddSeconds(4);
-            outsideSince = DateTime.MaxValue;
+            noticeUntil = Clock() + 4;
+            outsideSince = double.NaN;
             if (tray.Visible) { Open(); return; }
             var r = Current();
             popup.Render(r);
@@ -476,6 +490,14 @@ namespace Kopfhoererpegel
                 return Shell_NotifyIconGetRect(ref copy, out r) == 0;
             }
             catch { return false; }
+        }
+
+        [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+
+        // Left, right or middle mouse button held right now (checked 30 times a second, a click lasts longer than that).
+        static bool MouseButtonDown()
+        {
+            return (GetAsyncKeyState(0x01) | GetAsyncKeyState(0x02) | GetAsyncKeyState(0x04)) < 0;
         }
 
         static bool CursorOnIcon()

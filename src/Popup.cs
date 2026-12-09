@@ -252,7 +252,8 @@ namespace Kopfhoererpegel
         readonly Grid card = new Grid();
         readonly Image backdrop = new Image();
         readonly DispatcherTimer fade = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(15) };
-        DateTime fadeStart;
+        // A clock that never jumps: set back by a time sync in the middle of a fade, the time of day would hold the card half faded.
+        readonly System.Diagnostics.Stopwatch fadeClock = new System.Diagnostics.Stopwatch();
         double fadeFrom, fadeTo, fadeMs;
 
         [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr handle);
@@ -286,14 +287,14 @@ namespace Kopfhoererpegel
 
         void FadeTo(double to, double ms)
         {
-            fadeFrom = Opacity; fadeTo = to; fadeMs = ms; fadeStart = DateTime.Now;
+            fadeFrom = Opacity; fadeTo = to; fadeMs = ms; fadeClock.Restart();
             fade.Start();
             FadeStep();
         }
 
         void FadeStep()
         {
-            var t = Math.Min(1, (DateTime.Now - fadeStart).TotalMilliseconds / fadeMs);
+            var t = Math.Min(1, fadeClock.Elapsed.TotalMilliseconds / fadeMs);
             var eased = fadeTo > fadeFrom ? 1 - Math.Pow(1 - t, 3) : t * t * t;  // ease out when showing, ease in when hiding
             Opacity = fadeFrom + (fadeTo - fadeFrom) * eased;
             if (t < 1) return;
