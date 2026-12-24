@@ -1,0 +1,57 @@
+{
+  "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
+  "UUID": "de.hendrik4k.kopfhoererpegel",
+  "Name": "Headphone Level",
+  "Author": "Hendrik4K",
+  "Description": "Live dB of your AirPods on a key, like the headphone level on iPhone: status, dB value and a segment bar that pulses with the beat. Flashes red when it gets very loud. Press to see the last 60 seconds.",
+  "Version": "26.12.7.0",
+  "SDKVersion": 3,
+  "CodePath": "kopfhoererpegel-streamdeck.exe",
+  "Icon": "bilder/plugin",
+  "Category": "Headphone Level",
+  "CategoryIcon": "bilder/kategorie",
+  "URL": "https://github.com/Hendrik4K/Kopfhoererpegel",
+  "OS": [
+    {
+      "Platform": "windows",
+      "MinimumVersion": "10"
+    }
+  ],
+  "Software": {
+    "MinimumVersion": "6.9"
+  },
+  "Actions": [
+    {
+      "UUID": "de.hendrik4k.kopfhoererpegel.pegel",
+      "Name": "Level",
+      "Tooltip": "Live dB of your AirPods. Press to switch to the last 60 seconds.",
+      "Icon": "bilder/aktion",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "bilder/taste",
+          "ShowTitle": false
+        }
+      ]
+    },
+    {
+      "UUID": "de.hendrik4k.kopfhoererpegel.verlauf",
+      "Name": "History",
+      "Tooltip": "The last 60 seconds as bars. Press to switch to the live level.",
+      "Icon": "bilder/verlauf",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "bilder/taste-verlauf",
+          "ShowTitle": false
+        }
+      ]
+    }
+  ]
+}

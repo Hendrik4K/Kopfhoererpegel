@@ -1,0 +1,24 @@
+//! Gemeinsamer Kern von App und Stream-Deck-Plugin.
+pub mod absenken;
+pub mod airpods;
+pub mod app;
+pub mod einstellungen;
+pub mod farben;
+pub mod gdi;
+pub mod geraete;
+pub mod kachel;
+pub mod karte;
+pub mod malen;
+pub mod messung;
+pub mod pegel;
+pub mod prozesse;
+pub mod register;
+pub mod setup;
+pub mod setup_fenster;
+pub mod taskleiste;
+pub mod testbilder;
+pub mod texte;
+pub mod ton;
+pub mod updates;
+pub mod version;
+pub mod zeit;
