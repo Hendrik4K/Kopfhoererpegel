@@ -2,7 +2,7 @@
 pub type Version = [u32; 4];
 
 /// Muss zu Cargo.toml passen (ein Test prueft das).
-pub const DIESE: Version = [26, 12, 24, 3];
+pub const DIESE: Version = [26, 12, 24, 4];
 
 pub fn text(v: Version) -> String {
     let mut s = format!("{}.{:02}.{:02}", v[0], v[1], v[2]);

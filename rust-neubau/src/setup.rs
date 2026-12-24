@@ -159,7 +159,7 @@ impl Pruefung {
     pub fn machen() -> Self {
         geraete::com();
         let e = Einstellungen::laden(&einstellungen::datei());
-        let mut c = Self { raum: e.raum.clone(), plugin_neu: plugin_version(), installiert: installiert().is_file(), ..Default::default() };
+        let mut c = Self { raum: e.raum.clone(), plugin_neu: plugin_version(), installiert: eingerichtet(), ..Default::default() };
         (c.airpods, c.mikrofone) = app::airpods_und_mikrofone();
         c.streamdeck = elgato().is_dir() || !TESTFASSUNG && bekannt(&FOLDERID_ProgramFiles).join(r"Elgato\StreamDeck\StreamDeck.exe").is_file();
         if let Ok(m) = fs::read_to_string(plugin_ordner().join("manifest.json")) { c.plugin_da = Some(version_im_manifest(&m).unwrap_or("?".into())) }
@@ -169,6 +169,9 @@ impl Pruefung {
         c
     }
 }
+
+/// Nach dem Entfernen bleibt die Programmdatei liegen; eingerichtet ist die App nur mit ihrem Eintrag unter "Apps".
+fn eingerichtet() -> bool { installiert().is_file() && register::lesen(&eintrag(), "UninstallString").is_some() }
 
 fn zeigt_auf_installierte(v: &str) -> bool { v.to_lowercase().contains(&installiert().to_string_lossy().to_lowercase()) }
 
