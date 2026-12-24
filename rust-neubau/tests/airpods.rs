@@ -54,8 +54,28 @@ fn keine_adressen_im_protokoll() {
 }
 
 #[test]
-fn kein_besitzer_im_protokoll() {
-    for (n, soll) in [("Kopfhörer (AirPods Pro 3 von Max - Find My)", "AirPods Pro 3"), ("Max’s AirPods Pro", "AirPods Pro"), ("AirPods Max von Max", "AirPods Max"), ("AirPods – Max", "AirPods"), ("Kopfhörer (AirPods)", "AirPods"), ("Sonstiges von Max", "Gerät")] {
-        assert_eq!(ohne_besitzer(n), soll);
+fn nur_das_modell_bleibt() {
+    for (n, soll) in [
+        ("Kopfhörer (AirPods Pro 3 von Max - Find My)", "AirPods Pro 3"), ("AirPods Pro von Zoë Müller-Ørsted", "AirPods Pro"), ("Max’s AirPods Pro", "AirPods Pro"),
+        ("Max's AirPods", "AirPods"), ("Les AirPods 4 de 山田太郎 🎧", "AirPods 4"), ("AirPods Max von Max", "AirPods Max"), ("AirPods Pro Max", "AirPods Pro"),
+        ("AirPods – Max", "AirPods"), ("AirPods-Max", "AirPods"), ("AirPods, Max", "AirPods"), ("AirPods\u{a0}Pro\u{a0}2\u{a0}von\u{a0}Max", "AirPods Pro 2"), ("AIRPODS PRO (Max)", "AirPods Pro"),
+        ("AirPods 1990", "AirPods"), ("Kopfhörer (AirPods)", "AirPods"), ("Sonstiges von Max", "Gerät"), ("", "Gerät"),
+    ] { assert_eq!(ohne_besitzer(n), soll, "{n}"); }
+}
+
+#[test]
+fn alte_zeilen_werden_neutral() {
+    // Namen, die selbst wie eine Protokollzeile aussehen, sind die schwierigsten.
+    for n in ["AirPods Pro 3 von Zoe", "Zoe’s AirPods Pro 3", "Zoe & Co. (AirPods Pro 3), Bluetooth verbunden", "Zoe: 0x1 AirPods Pro 3 (Zustand 1)", "🎧 Zoe airpods=AirPods Pro 3\u{200d}Zoe", "\u{202e}eoZ Zoe AirPods"] {
+        for z in [format!("  Gekoppelt: {n}, Bluetooth nicht verbunden"), format!("  Endpunkt Kopfhörer ({n}) (Zustand 8) -> Bluetooth-Filter"), format!("  Verbinden Kopfhörer ({n}): 0x00000000"), format!("  Trennen {n}: 0x80070490"),
+                  format!("  Dienst einschalten {n}: 0"), format!("2026-12-05 12:00:00  Setup install 26.12.05: desktop=True airpods={n}"), format!("12:00:00.123 trennen, verbunden: {n}")] {
+            let o = neutral(&format!("{z}\r\nbleibt\r\n"));
+            assert!(!o.contains("Zoe") && !o.contains("eoZ") && o.ends_with("\r\nbleibt\r\n") && o.lines().count() == 2, "{z} -> {o}");
+        }
     }
+    assert_eq!(neutral("  Gekoppelt: AirPods Pro 3 von Zoe, Bluetooth verbunden"), "  Gekoppelt: AirPods Pro 3, Bluetooth verbunden");
+    assert_eq!(neutral("  Endpunkt Kopfhörer (Zoe) (Zustand 1) -> Bluetooth-Filter"), "  Endpunkt Gerät (Zustand 1) -> Bluetooth-Filter"); // Name ohne "AirPods"
+    // Eigene Saetze bleiben, und zweimal ergibt dasselbe.
+    for z in ["  Keine gekoppelten AirPods in der Bluetooth-Liste", "  30.1 s: fehlgeschlagen, Ursache: die AirPods antworten nicht (in der geschlossenen Hülle, außer Reichweite oder am iPhone)", "  fehlgeschlagen, Ursache: AirPods bleiben verbunden",
+              "  30.0 s: fehlgeschlagen, Ursache: keine gekoppelten AirPods gefunden", "2026-12-24 21:52:33  Setup update 26.12.24: plugin=true airpods=-", "  0.0 s: Anfrage 1", "  Gekoppelt: AirPods Pro 3, Bluetooth verbunden", ""] { assert_eq!(neutral(z), z); }
 }

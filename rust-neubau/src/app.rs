@@ -393,6 +393,7 @@ pub fn lauf(args: &[String]) -> i32 {
         if TESTFASSUNG { startzeit() }
 
         if !demo {
+            airpods::saeubern(&airpods::protokolldatei()); // Zeilen aelterer Fassungen
             let k = kern.clone();
             let _ = thread::Builder::new().name("Gekoppelt".into()).stack_size(256 * 1024).spawn(move || gekoppelt(&k));
         }

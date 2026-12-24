@@ -2,7 +2,7 @@
 //! Die Testfassung hat fuer alles eigene Orte (eigener Ordner, eigener Zweig in der Registrierung), damit sich der ganze
 //! Ablauf echt durchspielen laesst, ohne die eingerichtete App zu beruehren.
 
-use crate::{app, einstellungen::{self, Einstellungen, TESTFASSUNG}, geraete, prozesse, register, texte::t, version::{self, Version}};
+use crate::{airpods, app, einstellungen::{self, Einstellungen, TESTFASSUNG}, geraete, prozesse, register, texte::t, version::{self, Version}};
 use std::{fs, io, path::{Path, PathBuf}, process::Command, thread::sleep, time::{Duration, Instant, SystemTime}};
 use windows::{core::*, Win32::{Foundation::*, Storage::FileSystem::*, System::{Com::*, Threading::*}, UI::Shell::*, UI::WindowsAndMessaging::SW_SHOWNORMAL}};
 
@@ -92,12 +92,16 @@ pub mod journal {
 
 static LOG_AUS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+pub fn logdatei() -> PathBuf { einstellungen::ordner().join("setup.log") }
+
 pub fn log(text: &str) {
     use io::Write;
+    static EINMAL: std::sync::Once = std::sync::Once::new();
     // Nach "Einstellungen auch löschen" wuerde Schreiben den Ordner neu anlegen.
     if LOG_AUS.load(std::sync::atomic::Ordering::SeqCst) { return }
     let _ = fs::create_dir_all(einstellungen::ordner());
-    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(einstellungen::ordner().join("setup.log")) { let _ = write!(f, "{}  {text}\r\n", crate::zeit::jetzt(SystemTime::now())); }
+    EINMAL.call_once(|| airpods::saeubern(&logdatei())); // Zeilen aelterer Fassungen
+    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(logdatei()) { let _ = write!(f, "{}  {}\r\n", crate::zeit::jetzt(SystemTime::now()), airpods::neutral(text)); }
 }
 
 /// Nutzerordner und Nutzername unkenntlich, ohne auf Gross/klein zu achten.
@@ -117,17 +121,17 @@ fn ersetzen(s: &str, suche: &str, neu: &str) -> String {
     o
 }
 
-/// Die letzten Zeilen der Protokolle fuer "Problem melden".
+/// Die letzten Zeilen der Protokolle fuer "Problem melden", ohne Nutzer- und Geraetenamen.
 pub fn log_ende(anzahl: usize) -> String {
     let mut o = String::new();
     for n in ["setup.log", "fehler.log", "verbinden.log"] {
         let Ok(b) = fs::read(einstellungen::ordner().join(n)) else { continue };
-        let s = String::from_utf8_lossy(&b).into_owned();
+        let s = ohne_namen(&airpods::neutral(&String::from_utf8_lossy(&b))); // vor dem Kuerzen, sonst bliebe ein halber Name stehen
         let z: Vec<_> = s.lines().collect();
         o += &format!("--- {n}\n");
         for l in &z[z.len().saturating_sub(anzahl)..] { o += &if l.chars().count() > 300 { l.chars().take(300).collect::<String>() + " …" } else { l.to_string() }; o.push('\n') }
     }
-    ohne_namen(&o)
+    o
 }
 
 // ---- Pruefung: liest nur, aendert nichts ----

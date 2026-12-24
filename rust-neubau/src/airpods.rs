@@ -111,20 +111,55 @@ pub fn ohne_adressen(t: &str) -> String {
     aus
 }
 
-/// "Kopfhörer (AirPods Pro 3 von Max - Find My)" -> "AirPods Pro 3": der Name des Besitzers gehoert nicht ins Protokoll.
+// ---- Namen: "AirPods Pro 3 von Max" verraet, wem sie gehoeren. In Protokollen und Berichten steht nur das Modell. ----
+
+/// "Kopfhörer (AirPods Pro 3 von Max - Find My)" -> "AirPods Pro 3". Nur, was sicher zum Modell gehoert, bleibt.
 pub fn ohne_besitzer(name: &str) -> String {
     let Some(i) = name.to_ascii_lowercase().find("airpods") else { return "Gerät".into() };
-    let mut w = name[i..].split([' ', ')', '(']);
-    let mut aus: String = w.next().unwrap_or_default().chars().take(7).collect();
-    for t in w.take_while(|t| ["pro", "max"].contains(&t.to_lowercase().as_str()) || !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit())) { aus.push(' '); aus += t }
+    let mut w = name[i..].split(|c: char| c.is_whitespace() || c == '(' || c == ')');
+    let mut aus = String::from("AirPods");
+    if w.next().is_none_or(|e| e.len() != 7) { return aus } // "AirPods-Max", "AirPods’"
+    let mut n = w.next().unwrap_or_default();
+    for m in ["Pro", "Max"] { if n.eq_ignore_ascii_case(m) { aus = format!("{aus} {m}"); n = w.next().unwrap_or_default(); break } }
+    if n.len() == 1 && n.as_bytes()[0].is_ascii_digit() { aus = format!("{aus} {n}") }
     aus
 }
 
+/// Nimmt Geraetenamen aus Protokollzeilen, auch aus denen aelterer Fassungen.
+pub fn neutral(text: &str) -> String {
+    text.split_inclusive('\n').map(|z| { let i = z.trim_end_matches(['\r', '\n']); neutrale_zeile(i) + &z[i.len()..] }).collect()
+}
+fn neutrale_zeile(z: &str) -> String {
+    for (anfang, ende) in [("  Gekoppelt: ", ", Bluetooth "), ("  Endpunkt ", " (Zustand "), ("  Dienst einschalten ", ": "), ("  Verbinden ", ": 0x"), ("  Trennen ", ": 0x")] {
+        // Das letzte Vorkommen: im Namen selbst darf alles stehen.
+        if let Some((r, i)) = z.strip_prefix(anfang).and_then(|r| Some((r, r.rfind(ende)?))) { return format!("{anfang}{}{}", ohne_besitzer(&r[..i]), &r[i..]) }
+    }
+    // Nur Setup-Zeilen: davor steht dort allein eigener Text.
+    if z.trim_start_matches(|c: char| c == '\u{feff}' || c.is_ascii_digit() || "-: ".contains(c)).starts_with("Setup ") {
+        if let Some(i) = z.find(" airpods=") { let (a, n) = z.split_at(i + 9); return if n == "-" { z.into() } else { format!("{a}{}", ohne_besitzer(n)) } }
+    }
+    let mut rest = z.to_string();
+    for fest in ["Keine gekoppelten AirPods in der Bluetooth-Liste", "keine gekoppelten AirPods gefunden", "die AirPods antworten nicht", "AirPods bleiben verbunden"] { rest = rest.replace(fest, "") }
+    if rest.to_lowercase().contains("airpods") { "  (Zeile mit Gerätename entfernt)".into() } else { z.into() }
+}
+
+/// Schreibt ein vorhandenes Protokoll ohne Namen neu, falls welche darin stehen (auch wer die Datei selbst weitergibt, verraet nichts).
+pub fn saeubern(datei: &std::path::Path) {
+    let Ok(b) = fs::read(datei) else { return };
+    let alt = String::from_utf8_lossy(&b);
+    let neu = neutral(&alt);
+    if neu == alt { return }
+    let t = datei.with_extension("neu");
+    if fs::write(&t, neu).is_err() || fs::rename(&t, datei).is_err() { let _ = fs::remove_file(&t); }
+}
+pub fn protokolldatei() -> std::path::PathBuf { einstellungen::ordner().join("verbinden.log") }
+
 pub fn protokollieren(log: &str) {
-    let datei = einstellungen::ordner().join("verbinden.log");
+    let datei = protokolldatei();
     let _ = fs::create_dir_all(einstellungen::ordner());
-    if fs::metadata(&datei).is_ok_and(|m| m.len() > 64 * 1024) { if let Ok(t) = fs::read_to_string(&datei) { let mut h = t.len() / 2; while !t.is_char_boundary(h) { h += 1 } let _ = fs::write(&datei, &t[h..]); } }
-    if let Ok(mut d) = fs::OpenOptions::new().create(true).append(true).open(datei) { let _ = write!(d, "{}  {}\r\n", crate::zeit::jetzt(SystemTime::now()), ohne_adressen(log)); }
+    saeubern(&datei);
+    if fs::metadata(&datei).is_ok_and(|m| m.len() > 64 * 1024) { if let Ok(t) = fs::read_to_string(&datei) { let mut h = t.len() / 2; while !t.is_char_boundary(h) { h += 1 } h += t[h..].find('\n').map_or(0, |n| n + 1); let _ = fs::write(&datei, &t[h..]); } }
+    if let Ok(mut d) = fs::OpenOptions::new().create(true).append(true).open(datei) { let _ = write!(d, "{}  {}\r\n", crate::zeit::jetzt(SystemTime::now()), neutral(&ohne_adressen(log))); }
 }
 
 /// Echtes Windows-Bluetooth.

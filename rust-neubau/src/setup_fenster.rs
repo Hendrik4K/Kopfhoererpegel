@@ -1,7 +1,7 @@
 //! Das Setup im Look der Karte (SetupWindow.cs): pruefen → schnell/anpassen → ausfuehren → bestaetigen → spaeter aendern,
 //! reparieren, entfernen. Alle Seiten sind gleich hoch, nichts springt. Masse in DIP, Seitenbreite 500.
 
-use crate::{app::protokoll, einstellungen, farben::*, gdi::{mit_alpha, png_aus, rgb, Farbe}, malen::{t as txt, *}, setup::{self, *}, texte::{self, en, f, sprache_setzen, t}, version::{self, DIESE}};
+use crate::{airpods, app::protokoll, einstellungen, farben::*, gdi::{mit_alpha, png_aus, rgb, Farbe}, malen::{t as txt, *}, setup::{self, *}, texte::{self, en, f, sprache_setzen, t}, version::{self, DIESE}};
 use std::{cell::RefCell, collections::HashMap, path::Path, rc::Rc, sync::{mpsc::*, Arc, Mutex}, thread, time::{Duration, Instant}};
 use windows::{core::*, Win32::{Foundation::*, Graphics::Gdi::*, System::LibraryLoader::GetModuleHandleW, UI::{Controls::WM_MOUSELEAVE, HiDpi::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*}}};
 
@@ -534,7 +534,7 @@ impl Setup {
         s.push(schritt("step_apps", || io(apps_eintrag())));
         s.push(schritt("step_run", || if laeuft() { karte_zeigen(); Ok(None) } else { io(app_starten()) }));
         s.push(schritt("step_check", || if warten_bis_laeuft(12_000) { Ok(None) } else { Err(t("not_running").into()) }));
-        log(&format!("Setup {art} {}: desktop={} start={} auto={} tray={} room={} plugin={plugin} airpods={}", version::text(DIESE), w.desktop, w.startmenue, w.autostart, w.symbol, w.raum.is_some(), p.airpods.as_deref().unwrap_or("-")));
+        log(&format!("Setup {art} {}: desktop={} start={} auto={} tray={} room={} plugin={plugin} airpods={}", version::text(DIESE), w.desktop, w.startmenue, w.autostart, w.symbol, w.raum.is_some(), p.airpods.as_deref().map(airpods::ohne_besitzer).as_deref().unwrap_or("-")));
         let titel = match art { "update" => f("update_to", &[&version::text(DIESE)]), "install" => t("check_title").into(), k => t(k).into() };
         self.laufen(titel, s, Danach::Eingerichtet { plugin, lief });
     }
@@ -639,14 +639,11 @@ impl Setup {
         }
     }
 
-    /// Oeffnet ein GitHub-Issue mit Version, Windows und dem Ende der Protokolle (Nutzername unkenntlich).
+    /// Oeffnet ein GitHub-Issue mit Version, Windows und dem Ende der Protokolle.
     fn melden(&self) {
-        let p = &self.p;
-        let mut s = format!("{}\n\n\n---\nVersion: {}\nWindows: {}\nAirPods: {} · Stream Deck: {} · Plugin: {}\n", if en() { "**What happened?**" } else { "**Was ist passiert?**" }, version::text(DIESE), windows_version(), p.airpods.as_deref().unwrap_or("-"), if p.streamdeck { "ja/yes" } else { "-" }, p.plugin_da.as_deref().unwrap_or("-"));
-        if let Some(e) = &self.fehler { s += &format!("Fehler/Error: {}\n", ohne_namen(e)) }
-        s += &format!("\n```\n{}\n```\n", log_ende(25));
-        if s.chars().count() > 5500 { s = s.chars().take(5500).collect::<String>() + "\n…\n```" }
-        setup::oeffnen(&format!("https://github.com/{REPO}/issues/new?title={}&body={}", url("Setup: "), url(&s)), None);
+        airpods::saeubern(&setup::logdatei());
+        airpods::saeubern(&airpods::protokolldatei());
+        setup::oeffnen(&format!("https://github.com/{REPO}/issues/new?title={}&body={}", url("Setup: "), url(&bericht(&self.p, self.fehler.as_deref()))), None);
     }
 
     fn takt(&mut self) {
@@ -674,6 +671,15 @@ impl Setup {
             let _ = UpdateLayeredWindow(self.fenster, None, None, Some(&g), Some(l.flaeche.dc), Some(&q), COLORREF(0), Some(&m), ULW_ALPHA);
         }
     }
+}
+
+/// Der Text fuer "Problem melden". Er wird oeffentlich: Nutzername und Geraetename bleiben draussen.
+pub fn bericht(p: &Pruefung, fehler: Option<&str>) -> String {
+    let mut s = format!("{}\n\n\n---\nVersion: {}\nWindows: {}\nAirPods: {} · Stream Deck: {} · Plugin: {}\n", if en() { "**What happened?**" } else { "**Was ist passiert?**" }, version::text(DIESE), windows_version(), p.airpods.as_deref().map(airpods::ohne_besitzer).as_deref().unwrap_or("-"), if p.streamdeck { "ja/yes" } else { "-" }, p.plugin_da.as_deref().unwrap_or("-"));
+    if let Some(e) = fehler { s += &format!("Fehler/Error: {}\n", ohne_namen(&airpods::neutral(e))) }
+    s += &format!("\n```\n{}\n```\n", log_ende(25));
+    if s.chars().count() > 5500 { s = s.chars().take(5500).collect::<String>() + "\n…\n```" }
+    s
 }
 
 fn url(s: &str) -> String { s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect() }
