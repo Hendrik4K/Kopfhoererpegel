@@ -14,8 +14,6 @@ Super verständliche Oberfläche mit kleinen Warnungen, falls es mal zu laut wir
 
 **⭐ Gefällt’s dir? Lass einen Stern da!**
 
-Lieber unterstützen? Die gleiche Stream-Deck-Version gibt es für 0,99 € im Elgato Marketplace.
-
 <details>
 <summary><b>🚀 Schnellstart</b></summary>
 

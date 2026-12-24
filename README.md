@@ -14,8 +14,6 @@ A super clear interface with small warnings in case it ever gets too loud. Self-
 
 **⭐ Like it? Leave a star!**
 
-Want to support it? The same Stream Deck version is available for €0.99 on the Elgato Marketplace.
-
 <details>
 <summary><b>🚀 Quick start</b></summary>
 
